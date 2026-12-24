@@ -37,16 +37,16 @@ func run() -> void:
     for shot in 4:
         r.choose(2 if shot==3 else 0)
         r.manual=true
-        badge.text=("FIRST PASS" if before else "REVISED")+"    /    "+["WALK","TURN","TROT","POUNCE"][shot]
-        var count: int=[96,84,84,84][shot]
+        badge.text=("PREVIOUS" if before else "REVISED")+"    /    "+["WALK","TURN","TROT","POUNCE"][shot]
+        var count: int=[192,168,168,168][shot]
         for i in range(-5,count):
-            if proof and i>=0 and i%8!=0: continue
-            var t := maxf(0.,i)/24.
+            if proof and i>=0 and i%16!=0: continue
+            var t := maxf(0.,i)/48.
             var start := Vector2(-2.81,2.227)
-            var rate := .675 if shot!=2 else .478
+            var rate: float=[1.,.675,.575,.709][shot]
             var velocity := 3.47 if shot==2 else 1.516
             var dist := t*rate*velocity
-            var stride: float=1.735 if before else r.TROT_STRIDE
+            var stride: float=r.TROT_STRIDE
             if shot!=3:
                 r.place=start+Vector2(dist,0.)
                 r.heading=PI*.5
@@ -70,7 +70,7 @@ func run() -> void:
                 lab.pitch=11. if shot!=1 else 29.
                 lab._compose()
             else:
-                lab.focus.y+=.077 if before else -.062
+                lab.focus.y-=.062
                 lab._compose()
             await RenderingServer.frame_post_draw
             if i>=0:

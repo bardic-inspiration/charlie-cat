@@ -9,10 +9,10 @@ dest=Path(__file__).resolve().parent.parent/'studies'
 tour = '--tour' in sys.argv
 title, length = ('Rounds', 595) if tour else ('Charlie', 518)
 study = '--stride' in sys.argv
-if study: title,length='Stride-study',348
+if study: title,length='Stride-study',696
 s.render.resolution_x,s.render.resolution_y=(1536,544) if study else (1280,720)
 s.render.resolution_percentage=100
-s.render.fps=24
+s.render.fps=48 if study else 24
 s.render.fps_base=1
 s.render.filepath=str(dest/(title+'.mp4'))
 s.render.image_settings.media_type='VIDEO'
@@ -37,7 +37,7 @@ for channel,source in enumerate(['Before','After'] if study else [title],1):
 s.render.use_sequencer=True
 bpy.ops.render.render(animation=True)
 if study:
-    s.frame_set(25)
+    s.frame_set(49)
     s.render.image_settings.media_type='IMAGE'
     s.render.image_settings.file_format='PNG'
     s.render.filepath=str(dest/'Stride-study.png')

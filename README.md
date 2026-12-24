@@ -2,15 +2,15 @@
 
 Double-click **Play Charlie Cat.cmd** on this PC. The launcher uses Godot 4.8 in `G:\apps\godot`. You can also import [game/project.godot](game/project.godot) in Godot 4.8 and press **F5**. The playable scene is [alley.tscn](game/alley.tscn).
 
-**[Compare the two gaits in slow motion](studies/Stride-study.mp4)** · [25-second movement reel](studies/Rounds.mp4) · [Walk controls](studies/Rounds.png) · [Earlier portrait reel](studies/Charlie.mp4)
+**[Compare Charlie’s old and new stride](studies/Stride-study.mp4)** · [25-second movement reel](studies/Rounds.mp4) · [Walk controls](studies/Rounds.png) · [Earlier portrait reel](studies/Charlie.mp4)
 
 ## On his rounds
 
 Charlie starts out walking a loop behind Giovanni’s. Tap the paving or use **WASD** to take over. Hold **Shift** to trot. Tap **Walk** to restart the loop. **C** cycles between the following camera, a bird’s-eye view and a close-up. Use **P** to hold a frame and **H** to hide the controls.
 
-![Charlie's first and revised walk at the same point in the stride](studies/Stride-study.png)
+![Charlie’s previous and revised walk at the same point in the stride](studies/Stride-study.png)
 
-Watch the shoulder rise over the planted paw. On a straight walk the hind paw lands where the front one just lifted, a detail from [Care Animal Clinic’s slow-motion walk](https://www.youtube.com/watch?v=K0rJoGVY2rQ&t=20s). The quicker diagonal steps and trailing tail draw on [SloMo Ref’s outdoor footage](https://www.youtube.com/watch?v=HZB8OlmaNcc&t=254s). The shoulder roll is exaggerated a little so it reads from across the alley.
+Watch how level Charlie’s head stays as he walks. The comparison plays the walk at normal speed and slows down the turn, trot and pounce. On a straight walk the hind paw lands where the front one just lifted, a detail from [Care Animal Clinic’s slow-motion walk](https://www.youtube.com/watch?v=K0rJoGVY2rQ&t=20s). The quicker diagonal steps and trailing tail draw on [SloMo Ref’s outdoor footage](https://www.youtube.com/watch?v=HZB8OlmaNcc&t=254s). The revised walk keeps a little shoulder roll, a low arc as the wrist folds, and a quiet tail that follows him around corners.
 
 ![Walking around the alley](studies/Stride.png)
 
@@ -68,8 +68,8 @@ Saturday Cel is the default. The [first pass](pass-one/README.md) preserves the 
 
 ## Editing
 
-* [Rounds.blend](art/Rounds.blend) contains the standing model. Reveal collections 02–04 for the milk delivery, butterfly garden and fish stall. [rounds.py](art/rounds.py) builds the walking body and reuses the face definition from [charlie.py](art/charlie.py). It exports [Rounds.glb](game/models/Rounds.glb). The meshes are in their neutral pose in Blender.
-* [rounds.gd](game/rounds.gd) drives the gait by distance traveled, shifts Charlie’s weight between the shoulders and pelvis, and animates each set piece. The spine flexes through the waist as the paws load and release. The leg meshes bend through wrist or hock, elbow or knee, and shoulder or hip in [acting.gdshaderinc](game/shaders/acting.gdshaderinc). The walking area has simple boundaries and obstacle clearance. Pounces and jumps are directed shots.
+* [Rounds.blend](art/Rounds.blend) contains the standing model. Reveal collections 02–04 for the milk delivery, butterfly garden and fish stall. [rounds.py](art/rounds.py) builds the walking body and reuses the face definition from [charlie.py](art/charlie.py). It exports [Rounds.glb](game/models/Rounds.glb). The neutral model in Blender has a continuous coat from paws to tail. The CatFront, CatRear and CatFlag empties mark the rest positions for the feet and tail. The head, collar and moon still move independently.
+* [rounds.gd](game/rounds.gd) drives the gait by distance traveled, shifts Charlie’s weight between the shoulders and pelvis, and animates each set piece. The spine flexes through the waist as the paws load and release. [Acting](game/shaders/acting.gdshaderinc) blends the four leg chains into the rib cage and hips, then computes surface normals on the moving skin for both paint and ink. The walking area has simple boundaries and obstacle clearance. Pounces and jumps are directed shots.
 * [Charlie.blend](art/Charlie.blend) isolates Charlie for modeling. [Charlie.glb](art/Charlie.glb) is the static seated pose with vertex colors. Changes to these standalone copies do not automatically propagate to the alley. Edit [charlie.py](art/charlie.py) to regenerate both files and the game model together.
 * [Giovannis.blend](art/Giovannis.blend) contains the editable meshes. Collection 10 holds the alternate poses in both Blender files. Reveal them in the Outliner and hide the seated Charlie while working on them. The three poses share face mesh data.
 * [Alley.glb](game/models/Alley.glb) uses named pivots and point colors. Keep object names and export with +Y up, active vertex colors, hidden objects included, lights and cameras off. Keep all three poses in the export. Godot supplies the final lighting and shaders. Moving large props also needs a refresh of the ground contact texture.
@@ -106,7 +106,7 @@ To refresh the review materials independently, run the following commands with t
 
 ### Rebuilding the stride comparison
 
-For the first pass, copy [stride_study.gd](game/stride_study.gd) into the `game` folder in a separate checkout of `13fc232`. Import that project and run the Godot capture command below from that checkout with `--before` appended. Copy its `studies/.frames/Before` folder into this checkout’s `studies/.frames/`. Then run these commands here to capture the revised gait and assemble both halves. Each half contains 348 frames of the walk, turn, trot and butterfly pounce.
+For the previous walk, copy [stride_study.gd](game/stride_study.gd) into the `game` folder in a separate checkout of `dd24f2c`. Import that project and run the Godot capture command below from that checkout with `--before` appended. Copy its `studies/.frames/Before` folder into this checkout’s `studies/.frames/`. Then run these commands here to capture the revised gait and assemble both halves. Each half contains 696 frames at 48 fps. The walk plays at real speed, the turn at 67.5%, the trot at 57.5% and the butterfly pounce at 70.9%.
 
 ```powershell
 & $godot --path game --resolution 768x544 --script res://stride_study.gd -- --check
