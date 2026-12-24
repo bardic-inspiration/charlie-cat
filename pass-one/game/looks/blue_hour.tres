@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://look.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Blue hour"
+ink = 1.27
+brush = 0.79
+steps = 0.83
+shade = 0.42
+evening = 1
+tape = 0.63
+wash = 0.08

@@ -1,0 +1,8 @@
+.godot/
+.frames/
+*.blend[0-9]*
+Photos-*.zip
+_pose_review/
+__pycache__/
+*.tmp
+_review/
