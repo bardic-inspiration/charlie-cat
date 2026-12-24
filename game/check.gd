@@ -53,7 +53,7 @@ func check_stride(r) -> void:
     var roll: Vector4=ribs.get_shader_parameter("saddle")
     var chest: Vector3=ribs.get_shader_parameter("chest")
     var hips: Vector3=ribs.get_shader_parameter("pelvis")
-    check(absf(chest.y-hips.y)>.05 and roll.x<-.06,"Independent shoulder and hip lift")
+    check(absf(chest.y-hips.y)>.012 and roll.x<-.017,"Independent shoulder and hip lift")
     r.steps=1.-r.REAR_LEAD
     r.place.x=-1.+r.steps*r.WALK_STRIDE
     r.sample(.7,0.)
@@ -62,17 +62,43 @@ func check_stride(r) -> void:
     r.steps=.81
     r.sample(.74,0.)
     var other: Vector4=ribs.get_shader_parameter("saddle")
-    check(other.x>.06 and lab.posing.CatRibs[1].get_shader_parameter("saddle")==other,"Rolling spine follows the other foreleg in color and ink")
-    check(lab.posing.CatFrontL[0].get_shader_parameter("toe").y>.24,"Folding wrist clears the ground")
+    check(other.x>.017 and lab.posing.CatRibs[1].get_shader_parameter("saddle")==other,"Shoulders follow the supporting foreleg in color and ink")
+    var coat: PackedVector4Array=ribs.get_shader_parameter("gait")
+    check(coat==lab.posing.CatRibs[1].get_shader_parameter("gait") and coat.size()==16,"One continuous pose for coat and outline")
+    check(coat[0].y>.13 and coat[0].y<.18 and coat[0].w>.2,"Low, folded wrist clears the ground")
     r.fast=1.
     r.speed=3.47
     r.steps=.726
     r.sample(1.,0.)
     var diagonal := true
     for i in 4:
-        var toe: Vector3=lab.posing[r.LIMBS[i]][0].get_shader_parameter("toe")
-        diagonal=diagonal and (toe.y>.3 if i==0 or i==3 else absf(toe.y)<.001)
+        var toe: Vector4=r.gait[4*i]
+        diagonal=diagonal and (toe.y>.18 if i==0 or i==3 else absf(toe.y)<.001)
     check(diagonal,"Trot alternates diagonal pairs")
+    var steady := true
+    var clear := true
+    var centered := true
+    for pace in [0.,.5,1.]:
+        r.fast=pace
+        r.speed=lerpf(1.516,3.47,pace)
+        for turn in [0.,2.,-2.]:
+            r.turn_rate=turn
+            for k in 64:
+                r.steps=k/64.
+                r.sample(r.steps*r.WALK_STRIDE/r.speed,0.)
+                var spine: Vector4=ribs.get_shader_parameter("saddle")
+                var rib: Vector3=ribs.get_shader_parameter("chest")
+                steady=steady and absf(spine.x)<=.024 and absf(rib.y)<.03 and absf(rib.x)<.021
+                for side in 2:
+                    var fore: Vector4=r.gait[4*side]
+                    var rear: Vector4=r.gait[8+4*side]
+                    clear=clear and 1.05+fore.z-rear.z>.382
+                for i in [0,8]:
+                    var track: float=r.gait[i+5].w+r.gait[i+4].x-r.gait[i+1].w-r.gait[i].x
+                    centered=centered and track>.292
+    check(steady,"Restrained lift, roll and sway throughout walk and trot")
+    check(clear and centered,"Room for the paw pads through turns and changes of gait")
+    r.turn_rate=0.
 
 func run() -> void:
     lab=load("res://alley.tscn").instantiate()

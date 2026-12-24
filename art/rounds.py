@@ -49,7 +49,7 @@ for y,w,h,z in smooth_sections(body):
         # A subtle ridge on either side of the withers gives the light
         # something to catch as the shoulder blades slide past each other.
         blade=np.exp(-((y+.513)/.196)**2-((abs(cos(a))-.389)/.31)**2)
-        ring.append((w*cos(a)*(1.-.078*sin(a)),y,z+h*sin(a)+.047*blade*max(0,sin(a))))
+        ring.append((w*cos(a)*(1.-.078*sin(a)),y,z+h*sin(a)+.026*blade*max(0,sin(a))))
         colors.append(twilight if sin(a)>.756 else fur if sin(a)>-.52 else charcoal)
     rings.append(ring)
 loft(rings,colors)
@@ -88,6 +88,76 @@ tube([(0,0,0),(.012,.248,.078),(.021,.451,.319),(.058,.518,.662),
       (.536,.401,1.334),(.627,.343,1.228),(.639,.33,1.161),(.638,.327,1.126)],
       [.119,.12,.114,.11,.108,.104,.101,.099,.09,.064,.009],fur,20,5)
 finish()
+
+def continuous_coat():
+    """Fuse the sculpt volumes once. Godot deforms one closed, painted skin."""
+    import bmesh
+    bpy.context.view_layer.update()
+    skin=bpy.data.objects['CatRibs']
+    bpy.ops.object.select_all(action='DESELECT')
+    bpy.context.view_layer.objects.active=skin
+    skin.select_set(True)
+    for name in ['CatRuff','CatFrontL','CatFrontR','CatRearL','CatRearR','CatFlag']:
+        part=bpy.data.objects[name]
+        at=part.location.copy()
+        part.select_set(True)
+        # The empty markers retain the rest centers without extra draw calls.
+        if name!='CatRuff':
+            part.name=name+'Sculpt'
+            group(name,tuple(at),parent=walk,empty=True)
+    bpy.ops.object.join()
+    m=skin.data
+    m.remesh_voxel_size=.016
+    m.remesh_voxel_adaptivity=0.
+    bpy.ops.object.voxel_remesh()
+    m=skin.data
+    bm=bmesh.new()
+    bm.from_mesh(m)
+    vertices=list(bm.verts)
+    for _ in range(6):
+        bmesh.ops.smooth_vert(bm,verts=vertices,factor=.57,use_axis_x=True,use_axis_y=True,use_axis_z=True)
+    # Check the result is one continuous, watertight shell from toe to tail.
+    seen=set()
+    queue=[vertices[0]]
+    while queue:
+        v=queue.pop()
+        if v in seen: continue
+        seen.add(v)
+        queue.extend(e.other_vert(v) for e in v.link_edges if e.other_vert(v) not in seen)
+    print('Coat vertices',len(vertices),'connected',len(seen),'nonmanifold',sum(not e.is_manifold for e in bm.edges))
+    assert len(seen)==len(vertices) and all(e.is_manifold for e in bm.edges)
+    for f in bm.faces: f.smooth=True
+    bm.to_mesh(m)
+    bm.free()
+    # Paint across the old joins. Keep the indigo sheen, just a little
+    # shadow under the ribs, and two fine clefts on each paw.
+    points=np.empty((len(m.vertices),3),dtype='f')
+    m.vertices.foreach_get('co',points.ravel())
+    x,y,z=points.T
+    z-=min(z)*np.clip(1.-z/.11,0.,1.)
+    m.vertices.foreach_set('co',points.ravel())
+    def ramp(lo,hi,t):
+        a=np.clip((t-lo)/(hi-lo),0.,1.)
+        return a*a*(3.-2.*a)
+    coat=np.tile(linear(fur),(len(points),1))
+    def wash(c,alpha):
+        coat[:]+=(linear(c)-coat)*alpha[:,None]
+    wash(charcoal,.83*(1.-ramp(.732,.914,z)))
+    wash(twilight,(1.-ramp(.49,.696,z))*.83)
+    wash(twilight,ramp(1.276,1.37,z)*(1.-ramp(.74,.967,abs(y))))
+    wash(charcoal,1.-ramp(.016,.054,z))
+    fore=y<0.
+    tip=np.where(fore,-.498,.552)-y
+    dx=abs(x)-np.where(fore,.217,.231)-.063*tip
+    wash(inkblack,np.exp(-((abs(dx)-.041)/.012)**2)*ramp(.155,.196,tip)*(1.-ramp(.102,.149,z)))
+    for a in list(m.color_attributes): m.color_attributes.remove(a)
+    a=m.color_attributes.new(name="Paint",type='FLOAT_COLOR',domain='POINT')
+    a.data.foreach_set('color',coat.astype('f').ravel())
+    m.update()
+    bpy.ops.object.select_all(action='DESELECT')
+    bpy.data.orphans_purge(do_recursive=True)
+
+continuous_coat()
 kits=[]
 def set_piece(title,name,p=O):
     col(title)

@@ -56,7 +56,7 @@ var frame := 0
 var monitor: Control
 var gag := -1.
 var puffs: Node2D
-const BENDS = {"CatReach":1,"CatTail":2,"CatSwitch":3,"CatKnead":4,"CatFrontL":5,"CatFrontR":5,"CatRearL":5,"CatRearR":5,"CatFlag":6,"CatRibs":7}
+const BENDS = {"CatReach":1,"CatTail":2,"CatSwitch":3,"CatKnead":4,"CatRibs":7}
 var posing := {}
 var rounds
 var touring := false
@@ -186,9 +186,6 @@ func _dress_block() -> void:
                 mat.next_pass = nib.duplicate()
                 mat.set_shader_parameter("motion",bend)
                 mat.next_pass.set_shader_parameter("motion",bend)
-                if node.name.begins_with("CatRear"):
-                    mat.set_shader_parameter("hind",true)
-                    mat.next_pass.set_shader_parameter("hind",true)
                 posing[family] = [mat,mat.next_pass]
                 node.extra_cull_margin = 2.
             elif family != "alley": mat.set_shader_parameter(family,true)

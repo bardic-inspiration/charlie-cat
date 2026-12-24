@@ -7,7 +7,7 @@ const MILK = Vector2(-3.015,1.316)
 const GARDEN = Vector2(-1.17,2.677)
 const DOCK = Vector2(4.097,1.913)
 const WALK_STRIDE = 1.382
-const TROT_STRIDE = 1.896
+const TROT_STRIDE = 1.81
 const REAR_LEAD = 1. - 1.05 / WALK_STRIDE
 const CAN = Vector2(1.34,.12)
 const HOME = Vector2(-1.427,1.485)
@@ -42,6 +42,7 @@ var turn_rate := 0.
 var seeking := false
 var angle := 0
 var foot_positions := PackedVector3Array()
+var gait := PackedVector4Array()
 var reach := Vector2.ZERO
 var rise := 0.
 var bow := 0.
@@ -81,6 +82,7 @@ func _init(host) -> void:
     bug=pieces.Monarch
     fish=pieces.Sardine
     foot_positions.resize(4)
+    gait.resize(16)
     for n in [rig,pieces.MilkBar,pieces.Garden,pieces.FishStand]: n.visible=false
 
 func choose(which: int) -> void:
@@ -381,12 +383,12 @@ func _pose(t: float) -> void:
     var rear_cycle := cycle+TAU*lerpf(REAR_LEAD,.5,fast)
     var shoulder_swing := weight*sin(cycle-.137)
     var hip_swing := weight*sin(rear_cycle-.137)
-    var breath := .016*sin(2.38*t)
-    var settle := weight*lerpf(.036,-.057,fast)
+    var breath := (.014-.009*weight)*sin(2.38*t)
+    var settle := weight*lerpf(.011,-.023,fast)
     var front_lift := -settle*cos(2.*cycle-.562+fast*.548)
     var rear_lift := -settle*cos(2.*rear_cycle-.682+fast*.533)
     var landing := smoothstep(.128,.269,bow)
-    var bend := clampf(turn_rate*.079,-.147,.147)*weight
+    var bend := clampf(turn_rate*.059,-.117,.117)*weight
     # Tuck the pelvis under before pushing off. The chest goes first,
     # then the hindquarters extend and gather again just after touchdown.
     var launch := .0
@@ -399,43 +401,45 @@ func _pose(t: float) -> void:
     var gather := launch+.81*catch_up
     var stretch_z := .172*lunge-.066*landing-.079*gather
     var press := .132*dip+.152*reach.x
-    var chest := Vector3(-.061*shoulder_swing+.026*bend,breath+front_lift-.993*bow-.064*dip-.565*spring,press+stretch_z)
-    var pelvis := Vector3(-.063*hip_swing+.153*wag,.007*sin(2.38*t-.41)+rear_lift-.421*bow+.543*spring,press*.287-stretch_z)
+    var chest := Vector3(-.016*shoulder_swing+.026*bend,breath+front_lift-.993*bow-.064*dip-.565*spring,press+stretch_z)
+    var pelvis := Vector3(-.023*hip_swing+.153*wag,.007*sin(2.38*t-.41)+rear_lift-.421*bow+.543*spring,press*.287-stretch_z)
     pelvis.y-=.163*gather+.041*air
     pelvis.z+=.113*gather
     chest.y+=.069*launch-.074*catch_up+.057*air
-    var arch := .047*weight*sin(2.*cycle+.361)+.057*landing-.036*air+.014*sin(2.38*t-.365)+.131*gather
-    var waist := Vector3(.066*weight*sin(cycle+.957)-bend-.053*wag,arch,-.023*weight*sin(2.*cycle))
-    var shoulder_roll := -.076*shoulder_swing
-    var hip_roll := -.054*hip_swing+.056*wag
-    var slide := -.127*weight*cos(cycle-.184)
-    var trail := -.089*weight*cos(rear_cycle-.156)
+    var arch := .009*weight*sin(2.*cycle+.361)+.057*landing-.036*air+.006*sin(2.38*t-.365)+.116*gather
+    var waist := Vector3(.018*weight*sin(cycle+.957)-bend-.053*wag,arch,-.006*weight*sin(2.*cycle))
+    var shoulder_roll := -.023*shoulder_swing
+    var hip_roll := -.021*hip_swing+.056*wag
+    var slide := -.043*weight*cos(cycle-.184)
+    var trail := -.033*weight*cos(rear_cycle-.156)
     var saddle := Vector4(shoulder_roll,hip_roll,slide,trail)
-    for mat: ShaderMaterial in lab.posing.CatRibs:
-        mat.set_shader_parameter("chest",chest)
-        mat.set_shader_parameter("pelvis",pelvis)
-        mat.set_shader_parameter("lumbar",waist)
-        mat.set_shader_parameter("saddle",saddle)
+    for i in 4: _step(i)
+    if mode==0: _clearance()
     for i in 4:
         var side := 1. if i%2 else -1.
         var joint := chest+Vector3(0.,shoulder_roll,slide)*side if i<2 else pelvis+Vector3(.0,hip_roll,trail)*side
         _limb(i,joint)
     # The base stays at the sacrum. The tip follows the change of balance
     # late and the flag streams back when Charlie picks up speed.
-    flag.position=neutral[flag].origin+pelvis
-    flag.rotation=Vector3(-.267-.937*curl-.111*sin(t*1.918)-.097*hip_swing,.312*sin(t*1.983)+.173*hip_swing-bend,-.168*sin(t*1.564)-.17*wag+.22*hip_swing)
-    for mat: ShaderMaterial in lab.posing.CatFlag:
-        mat.set_shader_parameter("curl",Vector2(.399*sin(t*2.417-.473)+.321*wag+.247*weight*sin(rear_cycle-.682),.062*sin(t*3.41)))
+    var tail := Basis.from_euler(Vector3(-.267-.937*curl-.068*sin(t*1.918)-.029*hip_swing,.234*sin(t*1.983)+.055*hip_swing-bend,-.131*sin(t*1.564)-.17*wag+.047*hip_swing))
+    for mat: ShaderMaterial in lab.posing.CatRibs:
+        mat.set_shader_parameter("chest",chest)
+        mat.set_shader_parameter("pelvis",pelvis)
+        mat.set_shader_parameter("lumbar",waist)
+        mat.set_shader_parameter("saddle",saddle)
+        mat.set_shader_parameter("gait",gait)
+        mat.set_shader_parameter("tail_base",flag.position)
+        mat.set_shader_parameter("tail_rotation",tail)
+        mat.set_shader_parameter("curl",Vector2(.321*sin(t*2.417-.473)+.321*wag+.065*weight*sin(rear_cycle-.682),.034*sin(t*3.41)))
     # The neck absorbs most of the stride. Let the chin lead and the
     # pendant follow the chest, especially in the trot.
-    var neck := chest+Vector3(.024*shoulder_swing,-.108*dip,.028*dip)
-    pieces.CatRuff.position=neutral[pieces.CatRuff].origin+neck
+    var neck := chest+Vector3(.008*shoulder_swing,-.108*dip,.028*dip)
     pieces.CatBandWalk.position=neutral[pieces.CatBandWalk].origin+neck
     pieces.CatCharmWalk.position=neutral[pieces.CatCharmWalk].origin+neck
-    pieces.CatCharmWalk.rotation=Vector3(-.176+.133*weight*sin(2.*cycle-1.62)-.232*air,.116*sin(t*2.23)+.451*yaw,-.092+.312*weight*sin(cycle-.924)+.526*spring)
-    var head_motion := chest+Vector3(.051*shoulder_swing+.286*bend,-.692*front_lift-.066*weight+.016*weight*sin(2.*cycle+.81),.097*weight+.034*weight*sin(2.*cycle-1.4))
+    pieces.CatCharmWalk.rotation=Vector3(-.176+.051*weight*sin(2.*cycle-1.62)-.232*air,.116*sin(t*2.23)+.451*yaw,-.092+.148*weight*sin(cycle-.924)+.526*spring)
+    var head_motion := chest+Vector3(.011*shoulder_swing+.237*bend,-.68*front_lift-.066*weight+.003*weight*sin(2.*cycle+.81),.097*weight+.007*weight*sin(2.*cycle-1.4))
     face.position=neutral[face].origin+head_motion+Vector3(0.,nod-(.292 if mode==1 else .443)*dip,.047*dip)
-    face.rotation=Vector3(-.18+chin+.665*dip+.348*bow+.55*spring+.033*weight*sin(2.*cycle+.67),yaw+1.846*bend,tilt+.035*shoulder_swing)
+    face.rotation=Vector3(-.18+chin+.665*dip+.348*bow+.55*spring+.008*weight*sin(2.*cycle+.67),yaw+1.846*bend,tilt+.009*shoulder_swing)
     for j in 2:
         var ear: Node3D = pieces.CatEarRWalk if j else pieces.CatEarLWalk
         ear.rotation.z+=(.23*air+.116*bow+.137*absf(nod))*(1. if j else -1.)
@@ -455,22 +459,22 @@ func _pose(t: float) -> void:
         deck.set_shader_parameter("charlie",place)
         deck.set_shader_parameter("cat_height",rise)
 
-func _limb(index: int, joint: Vector3) -> void:
+func _step(index: int) -> void:
     var front := index<2
     var side := 1. if index%2 else -1.
     var limb: Node3D=pieces[LIMBS[index]]
-    var duty := lerpf(.612,.449,fast)
+    var duty := lerpf(.546,.486,fast)
     var stride := lerpf(WALK_STRIDE,TROT_STRIDE,fast)
     var phase := fposmod(steps+.5*(index%2)+(0. if front else lerpf(REAR_LEAD,.5,fast)),1.)
     var swing := clampf((phase-duty)/(1.-duty),0.,1.)
     # In stance the paw cancels the travel of the body. On release, the
     # carpus folds early, then straightens before the pads come down.
     var high := sin(PI*swing)
-    var carry := high*weight
-    var tuck := carry*(1.29-.871*swing)
+    var carry := high*high*weight
+    var tuck := carry*(1.34-.834*swing)
     var travel := (duty*.5-phase+smoothstep(0.,1.,swing))*stride
-    var clearance := (.262 if front else .228)+fast*.094
-    var toe := Vector3(side*(.046*carry+.043*air-.038*weight),carry*clearance*(1.23-.476*swing),travel*weight)
+    var height := (.159 if front else .14)+fast*.065
+    var toe := Vector3(side*(.024*carry+.043*air-.038*weight),carry*height*(1.22-.44*swing),travel*weight)
     if mode==0 and absf(turn_rate)>.001:
         # Locate the footprint at mid-stance on the curved path, then
         # express that fixed point in the moving body frame. Both tracks
@@ -479,16 +483,57 @@ func _limb(index: int, joint: Vector3) -> void:
         var a := clampf(toe.z*turn_rate/maxf(.42,advance),-.662,.662)
         var radius := speed/turn_rate-(limb.position.x+toe.x)
         var length := limb.position.z+.057
-        toe.x+=clampf(length*sin(a)+radius*(1.-cos(a)),-.247,.247)
+        toe.x+=clampf(length*sin(a)+radius*(1.-cos(a)),-.212,.212)
         toe.z=radius*sin(a)+length*(cos(a)-1.)
-    var heel_roll := tuck*(.961 if front else .771)
+    var heel_roll := tuck*(.568 if front else .467)
     var fore := 1. if front else -1.
-    var stretch := (.831 if front else .824)*lunge
+    # At a trot the diagonal partner is on the ground. Open a little
+    # space between the tracks as the feet pass, including the transition.
+    toe.z+=fore*weight*fast*(.129+.189*(1.-fast))
+    var stretch := (.756 if front else .742)*lunge
     toe.z+=fore*(stretch+.053*side*air)+(reach.x if front else -reach.y)
-    toe.y+=air*(.487 if front else .313)+.119*side*air*air
-    if not front: heel_roll+=.938*air
+    toe.y+=air*(.313 if front else .183)+.048*side*air*air
+    if not front: heel_roll+=.563*air
     else: heel_roll-=.242*air
-    if mode==3 and rise>.0: toe.y+=air*(.217 if front else -.042)
+    if mode==3 and rise>.0: toe.y+=air*(.053 if front else -.016)
+    gait[index*4]=Vector4(toe.x,toe.y,toe.z,heel_roll)
+    gait[index*4+1]=Vector4(tuck,carry,phase,duty)
+
+func _clearance() -> void:
+    # The outside track gets longer on a tight corner. Keep enough space
+    # for each pad, favoring the planted paw when the other passes it.
+    for i in [0,2]:
+        var opposite: int=i+1
+        var a := gait[i*4]
+        var b := gait[opposite*4]
+        var share := (a.y+.007)/(a.y+b.y+.014)
+        var span: float=pieces[LIMBS[opposite]].position.x-pieces[LIMBS[i]].position.x
+        var dx := maxf(0.,.293-(span+b.x-a.x))
+        a.x-=share*dx
+        b.x+=(1.-share)*dx
+        gait[i*4]=a
+        gait[opposite*4]=b
+    for i in 2:
+        var a := gait[i*4]
+        var b := gait[i*4+8]
+        var share := (a.y+.007)/(a.y+b.y+.014)
+        var dz := maxf(.0,.383-(1.05+a.z-b.z))
+        a.z+=share*dz
+        b.z-=(1.-share)*dz
+        gait[i*4]=a
+        gait[i*4+8]=b
+
+func _limb(index: int, joint: Vector3) -> void:
+    var front := index<2
+    var side := 1. if index%2 else -1.
+    var limb: Node3D=pieces[LIMBS[index]]
+    var step_pose := gait[index*4]
+    var toe := Vector3(step_pose.x,step_pose.y,step_pose.z)
+    var data := gait[index*4+1]
+    var tuck := data.x
+    var carry := data.y
+    var phase := data.z
+    var duty := data.w
     var paw := rig.to_global(limb.position+toe+Vector3(0,0,.057))
     if mode==0:
         var rim := Vector2(paw.x-2.702,paw.z-2.47).length()
@@ -509,18 +554,16 @@ func _limb(index: int, joint: Vector3) -> void:
         hock.y+=.047*tuck
         elbow.y+=.049*tuck-.041*support_load
     else:
-        hock.z+=.031*support_load-.214*compression+.084*carry-.081*lunge
+        hock.z+=.031*support_load-.186*compression+.074*carry+.028*lunge
         hock.y+=.038*carry
-        elbow.z+=.245*compression+.019*carry-.239*lunge
+        elbow.z+=.203*compression+.019*carry-.25*lunge
         elbow.y+=.071*carry
     hock.x+=side*.142*compression
-    elbow.x+=side*.202*compression
-    for mat: ShaderMaterial in lab.posing[LIMBS[index]]:
-        mat.set_shader_parameter("toe",toe)
-        mat.set_shader_parameter("paw_roll",heel_roll)
-        mat.set_shader_parameter("ankle",hock)
-        mat.set_shader_parameter("hinge",elbow)
-        mat.set_shader_parameter("scapula",top)
+    elbow.x+=side*.11*compression
+    gait[index*4]=Vector4(toe.x,toe.y,toe.z,step_pose.w)
+    gait[index*4+1]=Vector4(hock.x,hock.y,hock.z,limb.position.x)
+    gait[index*4+2]=Vector4(elbow.x,elbow.y,elbow.z,limb.position.z)
+    gait[index*4+3]=Vector4(top.x,top.y,top.z,0.)
 
 func _milk_props(t: float) -> void:
     var ripple := fposmod((t-2.767)*2.546,1.)
