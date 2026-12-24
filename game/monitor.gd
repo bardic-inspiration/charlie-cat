@@ -14,6 +14,9 @@ const W = 764.
 const H = 58.
 const P = Vector2(333.,456.)
 var host
+var row := Vector2.ZERO
+const SCENES = ["Walk", "Milk run", "Butterfly", "Fresh fish", "Portrait"]
+const EDGES = [0,99,219,346,480,595]
 var heavy := FontVariation.new()
 var panel := false
 var clean := false
@@ -31,12 +34,14 @@ func _ready() -> void:
     layout()
 
 func layout() -> void:
+    row = Vector2(roundf((size.x-595.)*.5),20.)
     left = Vector2(roundf((size.x-W)*.5),size.y-H-25.)
     top = Vector2(size.x-P.x-28.,left.y-P.y-13.)
     queue_redraw()
 
 func _has_point(point: Vector2) -> bool:
     if clean: return false
+    if Rect2(row,Vector2(595,50)).has_point(point): return true
     return Rect2(left,Vector2(W,H)).has_point(point) or (panel and Rect2(top,P).has_point(point))
 
 func _box(p: Vector2, s: Vector2, color: Color, radius := 8, shadow := false) -> void:
@@ -61,6 +66,32 @@ func _draw() -> void:
     if clean: return
     var l = host.looks[host.active]
     var dye: Color = CARDS[host.active]
+    draw_set_transform(row)
+    _box(Vector2.ZERO,Vector2(595,50),INK,10,true)
+    var selected: int=host.rounds.mode
+    if selected<0 and host.shot==5: selected=4
+    for i in 5:
+        var x: float=EDGES[i]+5
+        var span: float=EDGES[i+1]-EDGES[i]-10
+        var on := selected==i
+        if on or hover=="pick"+str(i):
+            _box(Vector2(x,5),Vector2(span,40),dye if on else SOFT,6)
+        var paper := INK if on else TYPE
+        var accent := INK if on else PEACH
+        if i==0:
+            draw_circle(Vector2(x+20,28),4.9,accent,true,-1,true)
+            for j in 3:
+                draw_circle(Vector2(x+13+7*j,21 if j!=1 else 18),2.6,accent,true,-1,true)
+        elif i==4:
+            draw_circle(Vector2(x+19,25),7,accent,true,-1,true)
+            draw_circle(Vector2(x+22,22),6,dye if on else SOFT if hover=="pick4" else INK,true,-1,true)
+        elif on:
+            draw_arc(Vector2(x+20,25),6.1,-1.,4.59,30,accent,1.9,true)
+            _seg(x+19,15,x+24,19,accent)
+            _seg(x+24,19,x+19,22,accent)
+        else:
+            draw_colored_polygon(PackedVector2Array([Vector2(x+16,18),Vector2(x+26,25),Vector2(x+16,32)]),accent)
+        _text(Vector2(x+35,31),SCENES[i],paper,16)
     draw_set_transform(left)
     _box(Vector2.ZERO,Vector2(W,H),INK,12,true)
     for entry in [["prev",5,46],["next",211,44],["angle",264,134],["play",410,129],["tune",551,95],["rest",657,101]]:
@@ -81,7 +112,9 @@ func _draw() -> void:
     draw_rect(Rect2(281,18,10,6),TYPE)
     draw_circle(Vector2(288,29),6,INK,true,-1,true)
     draw_circle(Vector2(288,29),3.5,COOL,true,-1,true)
-    _text(Vector2(311,35),host.TITLES[host.shot],TYPE,16)
+    var view_name: String=host.TITLES[host.shot]
+    if host.rounds.mode>=0: view_name=["Follow","Bird's-eye","Close"][host.rounds.angle]
+    _text(Vector2(311,35),view_name,TYPE,16)
     draw_colored_polygon(PackedVector2Array([Vector2(426,20),Vector2(441,29),Vector2(426,38)]),PEACH)
     _text(Vector2(451,35),"Mischief",TYPE,16)
     for i in 3:
@@ -126,6 +159,9 @@ func _dial(x: float) -> void:
     queue_redraw()
 
 func _target(pos: Vector2) -> String:
+    if Rect2(row,Vector2(595,50)).has_point(pos):
+        for j in 5:
+            if pos.x-row.x<EDGES[j+1]: return "pick"+str(j)
     if Rect2(left,Vector2(W,H)).has_point(pos):
         var x := pos.x-left.x
         if x<53: return "prev"
@@ -152,7 +188,11 @@ func _gui_input(event: InputEvent) -> void:
     match _target(event.position):
         "prev": host._apply_look(host.active-1)
         "next": host._apply_look(host.active+1)
-        "angle": host._set_shot(host.shot+1)
+        "pick0","pick1","pick2","pick3":
+            host.rounds.choose(int(_target(event.position).right(1)))
+        "pick4":
+            host._set_shot(0 if host.shot==5 else 5,true)
+        "angle": host.change_angle()
         "play": host.mischief()
         "rest": host.toggle_rest()
         "tune": panel = not panel

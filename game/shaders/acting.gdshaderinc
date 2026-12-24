@@ -6,6 +6,18 @@ uniform vec3 wrist;
 uniform vec3 elbow;
 uniform vec3 knuckle;
 uniform vec2 curl;
+// Joint offsets in Charlie's model space, evaluated identically in both passes.
+uniform vec3 toe;
+uniform vec3 ankle;
+uniform vec3 hinge;
+uniform vec3 scapula;
+uniform float paw_roll = 0.;
+
+vec3 leg_offset(float h) {
+    vec3 low = mix(toe, ankle, smoothstep(.14,.35,h));
+    vec3 high = mix(hinge,scapula,smoothstep(.553,.874,h));
+    return mix(low,high,smoothstep(.311,.591,h));
+}
 
 vec3 align_axis(vec3 p, vec3 a, vec3 b) {
     vec3 r = cross(a,b);
@@ -13,6 +25,26 @@ vec3 align_axis(vec3 p, vec3 a, vec3 b) {
 }
 
 void gesture(inout vec3 p, inout vec3 normal) {
+    if (motion==5) {
+        // Taper the toe roll into the wrist and correct normals for the bend.
+        float h = p.y;
+        float a = paw_roll*(1.-smoothstep(.112,.228,h));
+        mat2 r = mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
+        p.yz = r*(p.yz-vec2(.117,.044))+vec2(.117,.044);
+        normal.yz = r*normal.yz;
+        vec3 tangent = vec3(0.,1.,0.)+(leg_offset(h+.012)-leg_offset(h-.012))/.024;
+        normal.y = (normal.y-dot(normal.xz,tangent.xz))/max(.33,tangent.y);
+        normal = normalize(normal);
+        p += leg_offset(h);
+    }
+    if (motion==6) {
+        float u = smoothstep(.05,1.35,p.y);
+        float angle = curl.x*u;
+        mat2 rot = mat2(vec2(cos(angle),sin(angle)),vec2(-sin(angle),cos(angle)));
+        p.xz = rot*p.xz;
+        normal.xz = rot*normal.xz;
+        p.y += curl.y*u;
+    }
     if (motion==1 && lift>.001) {
         float t = clamp((p.y-.18)/.66,0.,1.);
         float s = 1.-t;

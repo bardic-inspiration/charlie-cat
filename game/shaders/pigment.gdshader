@@ -12,6 +12,8 @@ uniform bool lit_glass = false;
 uniform bool leaves = false;
 uniform bool carton = false;
 uniform bool pavement = false;
+uniform bool deck = false;
+uniform float cat_height = 0.;
 uniform float brush : hint_range(0,2) = 1.;
 uniform float dawn = 0.;
 uniform float evening : hint_range(0,1) = 0.;
@@ -19,6 +21,10 @@ uniform float steps : hint_range(0,1) = 1.;
 uniform float shade : hint_range(0.,1.) = .7;
 uniform float wash : hint_range(0.,1.) = 0.;
 uniform bool napping = false;
+uniform bool walking = false;
+uniform vec3 body_shadow;
+uniform vec3 feet[4];
+uniform int vignette = 0;
 uniform vec2 charlie = vec2(-.48,.7);
 uniform vec2 tin = vec2(1.34,.12);
 uniform float phase = 0.;
@@ -70,12 +76,31 @@ void fragment() {
         cast = 1.-shade*cover*(.19+.54*breakup+.28*patch);
         if(pavement) {
             ao = texture(contacts,pos.xz*.05+.5).r;
-            ao += oval(pos.xz-charlie,vec2(.637,.443))*.86;
-            ao += oval(pos.xz-charlie-vec2(-.754,-.354),vec2(.47,.235))*.53;
+            if(walking) {
+                vec2 p=pos.xz-charlie;
+                vec2 dir=body_shadow.xy;
+                ao += oval(vec2(dot(p,dir),dot(p,dir.yx*vec2(-1.,1.))),vec2(.912,.385))*body_shadow.z;
+                for (int i=0;i<4;++i) {
+                    ao+=oval(pos.xz-feet[i].xy,vec2(.182,.167))*feet[i].z;
+                }
+                if(vignette==1) {
+                    ao+=oval(pos.xz-vec2(-4.292,1.701),vec2(.479,.479));
+                    ao+=oval(pos.xz-vec2(-5.06,1.109),vec2(.89,.403));
+                }
+                if(vignette==2) ao+=oval(pos.xz-vec2(2.66,1.65),vec2(1.,.48));
+                if(vignette==3) ao+=oval(pos.xz-vec2(4.434,1.847),vec2(1.755,1.01));
+            } else {
+                ao += oval(pos.xz-charlie,vec2(.637,.443))*.86;
+                ao += oval(pos.xz-charlie-vec2(-.754,-.354),vec2(.47,.235))*.53;
+            }
             if (napping) ao += oval(pos.xz-vec2(-.616,1.231),vec2(1.354,.63));
             ao += oval(pos.xz-tin,vec2(.579,.54))*.935;
         } else {
             ao = .35*(1.-smoothstep(.0,.53,pos.y));
+        }
+        if(deck && pos.y>.91) {
+            ao+=oval(pos.xz-charlie,vec2(.953,.354))*.84*(1.-smoothstep(.021,.798,abs(cat_height-.939)));
+            for (int i=0;i<4;++i) ao+=oval(pos.xz-feet[i].xy,vec2(.202,.177))*feet[i].z;
         }
         if(lit_glass){
             float glow = smoothstep(.865,.94,pigment.r)*smoothstep(.54,.816,pigment.g);

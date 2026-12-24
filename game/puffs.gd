@@ -1,7 +1,10 @@
 extends Node2D
 ## Flat drawings on twos over the 3D action, before the broadcast pass.
 var camera: Camera3D
-var tick := -1
+var walking_to := false
+var target := Vector2.ZERO
+var mode := -1
+var story_time := .0
 var night := 0.
 var clock := 0.
 var falling := -1.
@@ -33,6 +36,21 @@ func _draw() -> void:
         var r := (.012+.012*night)*unit
         draw_circle(pt,r*2.6,Color(1.,.85,.33,.16*glow*night))
         draw_circle(pt,r,Color(1.,.924,.621,glow*(.384+.55*night)))
+    if walking_to:
+        var aim := Vector3(target.x,.064,target.y)
+        var radius := .151+.023*sin(clock*5.236)
+        for j in 4:
+            var arc := PackedVector2Array()
+            for k in 7:
+                var a := j*PI*.5+k*.195
+                arc.append(camera.unproject_position(aim+radius*Vector3(cos(a),0,sin(a))))
+            draw_polyline(arc,Color("ffe18f"),maxf(unit*.025,1.5),true)
+    if mode==2:
+        _dust(story_time-3.171,Vector3(-1.601,.048,2.573),unit)
+        _dust(story_time-3.831,Vector3(1.261,.041,3.796),unit)
+    if mode==3:
+        _dust(story_time-1.738,Vector3(1.121,.057,1.437),unit)
+        _dust(story_time-2.542,Vector3(4.328,.984,2.121),unit*.744)
     if falling>=.81:
         var t := (falling-.81)/.51
         if t>=1.: return
@@ -52,3 +70,15 @@ func _draw() -> void:
         var r := (.104+.061*sin(i*14.))*unit*pow(1.-t,.53)
         _star(pt,r*1.24,t*3.+i,5,Color("ac523a"))
         _star(pt,r,t*3.+i,5,Color("ffdc52"))
+
+func _dust(age: float, feet: Vector3, unit: float) -> void:
+    if age<0. or age>.436: return
+    var u := floorf(age*12.)/5.263
+    var base := camera.unproject_position(feet)
+    for j in 6:
+        var a := -.41-j*.435
+        var drift := Vector2(cos(a),sin(a)*.358)
+        var p := base+drift*unit*(.361+.679*u)
+        var size := (.111+.056*sin(j*6.96))*(1.-u)*unit
+        draw_circle(p,size,Color("ffd790"))
+        draw_circle(p-Vector2(.24,.339)*size,.879*size,Color("fff3ce"))

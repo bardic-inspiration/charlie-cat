@@ -56,8 +56,10 @@ var frame := 0
 var monitor: Control
 var gag := -1.
 var puffs: Node2D
-const BENDS = {"CatReach":1,"CatTail":2,"CatSwitch":3,"CatKnead":4}
+const BENDS = {"CatReach":1,"CatTail":2,"CatSwitch":3,"CatKnead":4,"CatFrontL":5,"CatFrontR":5,"CatRearL":5,"CatRearR":5,"CatFlag":6}
 var posing := {}
+var rounds
+var touring := false
 var ears := []
 var tags := []
 var tongues := []
@@ -83,9 +85,12 @@ func _ready() -> void:
         _dress_block()
         _apply_look(0)
         return
+    touring="--rounds" in OS.get_cmdline_user_args() or "--tour" in OS.get_cmdline_user_args()
+    capture=capture or touring
+    rounds=preload("res://rounds.gd").new(self)
     canvas = SubViewport.new()
     output = TextureRect.new()
-    if not recording: monitor = preload("res://monitor.gd").new()
+    if not recording and not "--tour" in OS.get_cmdline_user_args(): monitor = preload("res://monitor.gd").new()
     puffs = preload("res://puffs.gd").new()
     for rig in [cat,head,tail,can,lid,ralph,prize,box_head,nap_head,shade_paw,stretch,switch_tail,nap]:
         base[rig] = rig.transform
@@ -101,12 +106,16 @@ func _ready() -> void:
     _resize()
     _set_shot(5 if "--portrait" in OS.get_cmdline_user_args() else 0, true)
     _apply_look(0)
-    if recording:
+    if touring:
+        _capture_rounds()
+    elif recording:
         _record()
     elif capture:
         _study()
     else:
         add_child(monitor)
+        if not "--check" in OS.get_cmdline_user_args() and not "--portrait" in OS.get_cmdline_user_args():
+            rounds.choose(0)
 
 # Each frame reads one small previous-frame buffer and writes the other.
 # No CPU readback. Reduced mode bypasses both history buffers and the shader.
@@ -159,7 +168,9 @@ func _dress_block() -> void:
             tongues.append(node)
         if node.name.begins_with("Cat") or node.name.begins_with("Bandit"):
             family = "detail" if (node.name.begins_with("CatTongue") or node.name.begins_with("CatCharm") or node.name.begins_with("CatBand") or node.name.begins_with("CatFace") or node.name=="BanditFace") else "actor"
+        if node.name in ["Sardine","SmallFry0","SmallFry1","WingL","WingR","Thorax","CreamDrops","MilkRing"]: family = "detail"
         if node.name in ["PassThrough","Stoop"]: family = "lit_glass"
+        if node.name=="FishCase": family = "deck"
         if node.name in ["PackingCase","BoxFlap"]: family = "carton"
         if node.name in ["Canopy","Hedges"]: family = "leaves"
         if node.name in ["Pavement","Runoff","CityWorks","Grate","SummerChalk"]: family = "pavement"
@@ -215,6 +226,7 @@ func _compose() -> void:
     camera.look_at(target)
 
 func _set_shot(index: int, snap := false) -> void:
+    if rounds.mode>=0: rounds.choose(-1)
     shot = posmod(index,TITLES.size())
     if shot==4:
         groom = -1.
@@ -250,6 +262,14 @@ func _process(delta: float) -> void:
             gag += minf(delta,.05)
             if gag > 3.84: gag = -1.
     _acting()
+    if rounds.mode>=0:
+        cat.visible=false
+        var dt := .0 if frozen or capture else minf(delta,.05)
+        rounds.sample(rounds.time+dt,dt)
+    puffs.walking_to=rounds.mode==0 and rounds.seeking
+    puffs.target=rounds.goal
+    puffs.mode=rounds.mode
+    puffs.story_time=rounds.time
     puffs.pose(camera,phase,gag,maxf(0.,looks[active].evening))
     for p: ShaderMaterial in paints.values():
         p.set_shader_parameter("phase",phase)
@@ -313,6 +333,7 @@ func _study() -> void:
     get_tree().quit()
 
 func wash_paw() -> void:
+    if rounds.mode>=0: _set_shot(5,true)
     if shot in [3,4]: _set_shot(0)
     frozen=false
     gag=-1.
@@ -507,6 +528,7 @@ func _acting() -> void:
     floor_mat.set_shader_parameter("tin",Vector2(can.position.x,can.position.z))
 
 func toggle_rest() -> void:
+    if rounds.mode>=0: _set_shot(2,true)
     if shot in [3,4]: _set_shot(0)
     gag = -1.
     groom = -1.
@@ -514,6 +536,7 @@ func toggle_rest() -> void:
     frozen = false
 
 func mischief() -> void:
+    if rounds.mode>=0: _set_shot(0,true)
     frozen = false
     if shot in [3,4]: _set_shot(0)
     resting = false
@@ -536,7 +559,9 @@ func store_dials() -> void:
     if capture or "--check" in OS.get_cmdline_user_args(): return
     var cfg := ConfigFile.new()
     for look in looks:
-        for f in FIELDS: cfg.set_value(look.title,f,look.get(f))
+        for f in FIELDS:
+            var temp: bool = f=="evening" and look==looks[0] and rounds.mode>0
+            cfg.set_value(look.title,f,rounds.preset_time if temp else look.get(f))
     cfg.set_value("Preferences","reduced",reduced)
     if cfg.save(DIALS)!=OK: push_warning("Unable to save picture settings.")
 
@@ -555,12 +580,18 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_1,KEY_2,KEY_3: _apply_look(event.keycode-KEY_1)
             KEY_LEFT: _apply_look(active-1)
             KEY_RIGHT: _apply_look(active+1)
-            KEY_C: _set_shot(shot+1)
+            KEY_C: change_angle()
+            KEY_4,KEY_5,KEY_6,KEY_7: rounds.choose(event.keycode-KEY_4)
+            KEY_W,KEY_A,KEY_D:
+                if rounds.mode!=0: rounds.choose(0)
+                frozen=false
             KEY_V: _set_shot(0 if shot==5 else 5)
             KEY_SPACE: mischief()
             KEY_R: reset_look()
             KEY_G: wash_paw()
-            KEY_S: toggle_rest()
+            KEY_S:
+                if rounds.mode!=0: toggle_rest()
+                else: frozen=false
             KEY_B: _set_shot(0 if shot==4 else 4)
             KEY_P: frozen = not frozen
             KEY_T:
@@ -581,7 +612,14 @@ func _unhandled_input(event: InputEvent) -> void:
         elif event.button_index==MOUSE_BUTTON_LEFT:
             var pt: Vector2 = event.position/get_viewport().get_visible_rect().size*Vector2(canvas.size)
             var unit := float(canvas.size.y)/camera.size
-            if pt.distance_to(camera.unproject_position(loaf.position+Vector3.UP*.743+Vector3.BACK*.65))<1.044*unit:
+            if rounds.mode>=0:
+                if monitor.panel: monitor.panel=false
+                elif monitor.clean: monitor.clean=false
+                elif rounds.mode==0:
+                    var hit = Plane(Vector3.UP,0.).intersects_ray(camera.project_ray_origin(pt),camera.project_ray_normal(pt))
+                    if hit!=null: rounds.direct(Vector2(hit.x,hit.z))
+                else: rounds.choose(rounds.mode)
+            elif pt.distance_to(camera.unproject_position(loaf.position+Vector3.UP*.743+Vector3.BACK*.65))<1.044*unit:
                 _set_shot(0 if shot==4 else 4)
             elif pt.distance_to(camera.unproject_position(can.position+Vector3.UP*.68))<.85*unit:
                 mischief()
@@ -595,9 +633,58 @@ func _unhandled_input(event: InputEvent) -> void:
             else: monitor.clean = not monitor.clean
             monitor.queue_redraw()
 
+func change_angle() -> void:
+    if rounds.mode<0: _set_shot(shot+1)
+    else:
+        rounds.angle=(rounds.angle+1)%3
+        rounds.camera_side=1. if sin(rounds.heading)>=0. else -1.
+        zoom=1.
+        frame=0
+
+func _capture_rounds() -> void:
+    if "--tour" in OS.get_cmdline_user_args():
+        await _record_rounds()
+    else:
+        for row in [["Stride",0,1.367,0.],["Stoop",1,1.564,-.846],["Milk",1,3.293,-.846],["Cream",1,4.98,-.846],["LipLick",1,5.51,-.846],["Wiggle",2,2.737,0.],["Spring",2,3.52,0.],["Butterfly",2,5.786,0.],["Leap",3,2.132,.744],["Snatch",3,4.19,.744],["Fish",3,5.34,.744]]:
+            rounds.choose(row[1])
+            phase=row[2]
+            rounds.time=phase
+            looks[0].evening=row[3]
+            _apply_look(0)
+            await _save(row[0])
+        rounds.choose(0)
+        rounds.time=1.362
+        phase=1.362
+        looks[0].evening=0.
+        _apply_look(0)
+        add_child(monitor)
+        await _save("Rounds")
+    get_tree().quit()
+
+func _record_rounds() -> void:
+    var folder := ProjectSettings.globalize_path("res://../studies/.frames/Rounds/")
+    DirAccess.make_dir_recursive_absolute(folder)
+    var index := 0
+    for cut in [[0,0.,94],[1,-.846,157],[2,0.,176],[3,.744,168]]:
+        rounds.choose(cut[0])
+        looks[0].evening = cut[1]
+        _apply_look(0)
+        for i in range(-5,cut[2]):
+            phase=maxf(0.,i)/24.
+            rounds.time=phase
+            await RenderingServer.frame_post_draw
+            if i>=0:
+                var img := get_viewport().get_texture().get_image()
+                if img.save_jpg(folder+"frame_%04d.jpg"%index,.982)!=OK:
+                    push_error("Could not write frames")
+                    get_tree().quit(1)
+                    return
+                index+=1
+        print("Cut ",index)
+
 # Capture clean camera cuts at 24 fps without a desktop recorder or an audio track.
 func _record() -> void:
-    var folder := ProjectSettings.globalize_path("res://../studies/.frames/")
+    var folder := ProjectSettings.globalize_path("res://../studies/.frames/Charlie/")
     DirAccess.make_dir_recursive_absolute(folder)
     var index := 0
     # camera, light, length, initial idle phase, start zoom, end zoom, can gag
