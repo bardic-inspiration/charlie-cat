@@ -2,7 +2,22 @@
 
 Double-click **Play Charlie Cat.cmd** on this PC. The launcher uses Godot 4.8 in `G:\apps\godot`. You can also import [game/project.godot](game/project.godot) in Godot 4.8 and press **F5**. The playable scene is [alley.tscn](game/alley.tscn).
 
-[Watch Charlie’s 22-second reel](studies/Charlie.mp4) · [See the tuning panel](studies/Tuning.png) · [Check the small window](studies/Phone.png)
+**[Watch the 25-second movement reel](studies/Rounds.mp4)** · [Walk controls](studies/Rounds.png) · [Earlier portrait reel](studies/Charlie.mp4)
+
+## On his rounds
+
+Charlie starts out walking a loop behind Giovanni’s. Tap the paving or use **WASD** to take over. Hold **Shift** to trot. Tap **Walk** to restart the loop. **C** cycles between the following camera, a bird’s-eye view and a close-up. Use **P** to hold a frame and **H** to hide the controls.
+
+![Walking around the alley](studies/Stride.png)
+
+Choose a scene from the top strip. Tap it again to replay. The three short performances take place in different parts of the same alley. Each has its own props, camera and starting light in Saturday Cel. The time of day returns to your previous setting when you leave.
+
+| [5 · Milk run](studies/Milk.png) | [6 · Butterfly](studies/Spring.png) | [7 · Fresh fish](studies/Leap.png) |
+| --- | --- | --- |
+| ![Charlie laps at his saucer](studies/Milk.png) | ![Charlie pounces](studies/Spring.png) | ![Charlie clears the crate](studies/Leap.png) |
+| [A little milk on his chin](studies/Cream.png), then [one last lick](studies/LipLick.png). | [The windup](studies/Wiggle.png) and [the butterfly’s revenge](studies/Butterfly.png). | [One quick bite](studies/Snatch.png) and [a very pleased cat](studies/Fish.png). |
+
+Press **4** to return to walking or **V** to sit for a portrait. The scene buttons stage each action for review. In Walk, tapping a point sends Charlie to the nearest walkable part of the paving.
 
 ## Saturday Cel · Charlie’s second pass
 
@@ -22,7 +37,7 @@ Charlie’s dark nose, hooked tail, one paw out of the box and foreleg over his 
 | --- | --- | --- |
 | Jump to portrait or return to the alley | Cycle to Portrait or Alley | V |
 | Wash face | Gold moon on Charlie’s collar | G |
-| Stretch in the sun | Charlie or Lounge | S |
+| Stretch in the sun | Seated Charlie or Lounge | S outside Walk |
 | Peek into Charlie’s cardboard clubhouse | Box | B |
 | Watch Ralph | Ralph | C to cycle |
 | Knock over the trash can | Can or Mischief | Space |
@@ -32,7 +47,7 @@ Charlie’s dark nose, hooked tail, one paw out of the box and foreleg over his 
 | Hold the current animation pose | Hold frame | P |
 | Bypass the tape pass and lower antialiasing | Reduced effects | F |
 | Restore this look’s sliders | Reset look | R |
-| Hide or show controls | Open pavement | H or Tab |
+| Hide or show controls | Open pavement in seated scenes | H or Tab |
 
 The wheel adjusts zoom. Escape closes the panel, restores hidden controls or exits. Hold frame keeps the characters, shade and flecks still while you compare styles and angles. The can resets after about four seconds. The box and lounging poses are staged cuts.
 
@@ -49,13 +64,15 @@ Saturday Cel is the default. The [first pass](pass-one/README.md) preserves the 
 
 ## Editing
 
+* [Rounds.blend](art/Rounds.blend) contains the standing model. Reveal collections 02–04 for the milk delivery, butterfly garden and fish stall. [rounds.py](art/rounds.py) builds the walking body and reuses the face definition from [charlie.py](art/charlie.py). It exports [Rounds.glb](game/models/Rounds.glb). The meshes are in their neutral pose in Blender.
+* [rounds.gd](game/rounds.gd) drives the gait by distance traveled, rotates the body and tail, and animates each set piece. The leg meshes bend through wrist or hock, elbow or knee, and shoulder or hip in [acting.gdshaderinc](game/shaders/acting.gdshaderinc). The walking area has simple boundaries and obstacle clearance. Pounces and jumps are directed shots.
 * [Charlie.blend](art/Charlie.blend) isolates Charlie for modeling. [Charlie.glb](art/Charlie.glb) is the static seated pose with vertex colors. Changes to these standalone copies do not automatically propagate to the alley. Edit [charlie.py](art/charlie.py) to regenerate both files and the game model together.
 * [Giovannis.blend](art/Giovannis.blend) contains the editable meshes. Collection 10 holds the alternate poses in both Blender files. Reveal them in the Outliner and hide the seated Charlie while working on them. The three poses share face mesh data.
 * [Alley.glb](game/models/Alley.glb) uses named pivots and point colors. Keep object names and export with +Y up, active vertex colors, hidden objects included, lights and cameras off. Keep all three poses in the export. Godot supplies the final lighting and shaders. Moving large props also needs a refresh of the ground contact texture.
 * [alley.gd](game/alley.gd) times the poses, gaze, ears and pendant. [Eyes](game/shaders/eyes.gdshader) handles the pupil, glints and eyelids. [Acting](game/shaders/acting.gdshaderinc) bends the paws and tail in both the ink and color passes.
 * [Preset resources](game/looks/) set the default values. Slider edits are saved separately to `user://picture.cfg` per look. Reset a look to pick up changes to its defaults. Dawn to dusk uses the resource field `evening` from −1 to 1. Outline and Brush texture display 0 to 200. The remaining dials display 0 to 100.
 * [Pigment](game/shaders/pigment.gdshader) controls the color ramps, world-space brush marks, contact shadows, leaf shade and kitchen light. [Ink](game/shaders/ink.gdshader) draws colored inverted hulls. [Broadcast](game/shaders/broadcast.gdshader) handles the tape effects. Reduced effects skips the broadcast shader and both history updates.
-* This silent art and motion prototype uses fixed camera compositions, scripted action and poses. There is no traversal or RPG simulation. Tested using Godot’s Mobile renderer on desktop Vulkan, including an 844 × 390 window. Handset performance still needs measurement.
+* This silent prototype includes free movement around the alley and replayable performances. RPG systems are outside this study. Tested using Godot’s Mobile renderer on desktop Vulkan, including an 844 × 390 window. Handset performance still needs measurement.
 
 ## Rebuilding from the procedural source
 
@@ -66,15 +83,19 @@ $blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
 $godot = 'G:\apps\godot\Godot_v4.8-stable_win64_console.exe'
 & $blender -b --factory-startup --python-exit-code 1 -P art\export_scene.py
 & $blender -b --factory-startup art\Giovannis.blend --python-exit-code 1 -P art\character_file.py
+& $blender -b --factory-startup --python-exit-code 1 -P art\rounds.py
 & $godot --headless --path game --import
 ```
 
-To refresh the review materials independently, run the following commands with the same paths. Study and check mode ignore personal slider settings. The reel uses 518 frames in `studies/.frames/`.
+To refresh the review materials independently, run the following commands with the same paths. The captures and checks ignore personal slider settings. The movement reel uses 595 frames in `studies/.frames/Rounds/`. The earlier reel uses 518 frames in `studies/.frames/Charlie/`. Both folders are ignored by Git.
 
 ```powershell
+& $godot --path game --resolution 1600x900 -- --rounds
+& $godot --path game --resolution 1280x720 -- --tour
+& $blender -b --factory-startup --python-exit-code 1 -P art\reel.py -- --tour
 & $godot --path game --resolution 1600x900 -- --study
 & $godot --path game --resolution 1280x720 -- --study --motion
-& $godot --path game --resolution 844x390 --script res://check.gd -- --check
+& $godot --path game --resolution 844x390 --script res://check.gd -- --check --save-phone
 & $godot --path game --resolution 1280x720 -- --reel
 & $blender -b --factory-startup --python-exit-code 1 -P art\reel.py
 ```
