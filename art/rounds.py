@@ -9,7 +9,7 @@ scene.name="Charlie | On his rounds"
 col("01   Charlie   /   walking")
 walk=group("Walker",empty=True)
 def linked_head():
-    pivot=group("WalkHead",(0,-.936,1.221),(-.218,0,-.292),walk,True)
+    pivot=group("WalkHead",(0,-.966,1.413),(-.218,0,-.292),walk,True)
     for old in head.children:
         part=old.copy()
         part.name=old.name+'Walk'
@@ -24,51 +24,65 @@ bpy.data.orphans_purge(do_recursive=True)
 # The spine runs down -Y in Blender, +Z in Godot. Cross sections through
 # chest, lifted waist and hips form one silhouette even when he crouches.
 group('CatRibs',parent=walk)
-body=[(-.932,.062,.078,.844),(-.895,.177,.196,.85),(-.784,.299,.31,.839),
-      (-.655,.351,.368,.826),(-.494,.365,.379,.809),(-.284,.348,.363,.798),
-      (-.04,.337,.342,.811),(.174,.341,.323,.83),(.377,.362,.338,.844),
-      (.554,.364,.352,.843),(.704,.321,.303,.851),(.802,.238,.232,.851),
-      (.872,.112,.117,.846),(.894,.025,.027,.843)]
+# The shoulder blade sits over the deep, pear-shaped chest. Pull up
+# the flank in front of the high, rounded pelvis. Keep the underbelly soft.
+body=[(-.941,.041,.057,1.064),(-.898,.171,.202,1.036),(-.808,.292,.332,1.018),
+      (-.679,.351,.39,1.012),(-.536,.383,.419,.992),(-.406,.383,.412,.976),
+      (-.26,.361,.389,.987),(-.12,.342,.368,1.005),(.028,.318,.343,1.036),
+      (.15,.311,.328,1.056),(.281,.328,.34,1.072),(.429,.361,.365,1.079),
+      (.573,.372,.378,1.074),(.722,.339,.342,1.068),(.83,.269,.278,1.067),
+      (.915,.161,.169,1.052),(.949,.04,.054,1.042)]
+def smooth_sections(keys,steps=4):
+    # Interpolating cubic with tangents clamped to one segment at the ends.
+    for i in range(len(keys)-1):
+        a,b,c,d=[np.asarray(keys[j]) for j in (max(0,i-1),i,i+1,min(len(keys)-1,i+2))]
+        for k in range(steps):
+            t=k/steps
+            yield b+.5*t*((c-a)+t*((2*a-5*b+4*c-d)+t*(3*b-a-3*c+d)))
+    yield keys[-1]
+
 rings=[]; colors=[]
-for y,w,h,z in body:
+for y,w,h,z in smooth_sections(body):
     ring=[]
-    for j in range(36):
-        a=-j*tau/36
-        ring.append((w*cos(a),y,z+h*sin(a)))
-        colors.append(twilight if sin(a)>.72 else fur if sin(a)>-.58 else charcoal)
+    for j in range(48):
+        a=-j*tau/48
+        # A subtle ridge on either side of the withers gives the light
+        # something to catch as the shoulder blades slide past each other.
+        blade=np.exp(-((y+.513)/.196)**2-((abs(cos(a))-.389)/.31)**2)
+        ring.append((w*cos(a)*(1.-.078*sin(a)),y,z+h*sin(a)+.047*blade*max(0,sin(a))))
+        colors.append(twilight if sin(a)>.756 else fur if sin(a)>-.52 else charcoal)
     rings.append(ring)
 loft(rings,colors)
-group('CatRuff',(0,-.675,.977),parent=walk)
+group('CatRuff',(0,-.675,1.166),parent=walk)
 egg(O,(.318,.368,.349),fur,(-.3,0,0),28)
 for s in (-1,1):
     ruffle([(s*.204,-.128,-.034),(s*.269,-.154,-.106),(s*.328,-.173,-.201)],[.097,.058,.001],twilight)
 ruffle([(-.032,-.283,.037),(-.047,-.289,-.107),(-.054,-.255,-.208)],[.126,.092,.002],twilight)
-collar('Walk',(0,-.724,1.005),(.669,0,-.028),walk,.97)
+collar('Walk',(0,-.724,1.196),(.669,0,-.028),walk,.97)
 # Hips, high knees, reverse hocks, straight front wrists and soft paws.
 # Closely spaced sections allow continuous joint bending in the ink and paint passes.
 for fore in (True,False):
     for s in (-1,1):
         name=('Front' if fore else 'Rear')+('R' if s>0 else 'L')
         group('Cat'+name,(s*(.217 if fore else .231),-.498 if fore else .552,0),parent=walk)
-        rows=[(.101,.082,.082,0,-.014),(.152,.094,.097,0,-.009),(.212,.081,.088,0,.013),
-              (.299,.077,.083,.004,.024),(.382,.084,.09,.009,.051),(.463,.093,.105,.014,.078),
-              (.548,.11,.125,.017,.106),(.619,.134,.154,.014,.096),(.72,.153,.191,.005,.042),
-              (.841,.159,.204,-.006,-.012),(.927,.147,.181,-.014,-.039),
-              (1.01,.109,.135,-.026,-.057),(1.074,.052,.062,-.056,-.05)] if fore else [
-              (.101,.087,.088,0,-.03),(.165,.088,.094,0,-.011),(.243,.08,.088,0,.041),
-              (.308,.083,.098,.007,.088),(.365,.102,.122,.011,.112),(.421,.127,.154,.012,.088),
-              (.495,.149,.201,.015,.007),(.567,.165,.242,.021,-.052),(.641,.174,.269,.015,-.078),
-              (.736,.182,.279,.008,-.065),(.84,.179,.257,.001,-.012),(.934,.147,.203,-.023,.017),
-              (.999,.097,.124,-.065,.025),(1.037,.05,.057,-.094,.018)]
-        profile=[]
-        for a,b in zip(rows,rows[1:]):
-            for j in range(3):
-                z,w,h,x,y=[p+(q-p)*j/3 for p,q in zip(a,b)]
-                profile.append((z,w,h,x*s,y))
-        profile.append((rows[-1][0],.032,.044,-.109*s,rows[-1][4]))
-        spin(O,profile,shade_rows(profile,24,[twilight if r[0]<.45 else fur for r in profile]),24)
+        # Height, two radii, lateral offset, fore/aft offset. The long
+        # forearm meets the carpus below the elbow. On a rear leg the
+        # metatarsus runs back uphill to the heel before the stifle.
+        rows=[(.102,.079,.083,0,-.026),(.163,.091,.093,0,-.012),(.228,.082,.088,0,.004),
+              (.316,.079,.081,.004,.009),(.446,.082,.088,.009,.028),(.579,.095,.106,.014,.073),
+              (.684,.114,.139,.014,.108),(.754,.129,.16,.014,.087),(.846,.14,.17,.009,.029),
+              (.965,.154,.205,.002,-.025),(1.072,.162,.211,-.008,-.031),
+              (1.193,.143,.174,-.031,-.014),(1.283,.096,.106,-.079,.035),
+              (1.324,.033,.047,-.126,.061)] if fore else [
+              (.102,.086,.089,0,-.033),(.167,.089,.096,0,-.017),(.231,.082,.09,0,.006),
+              (.354,.084,.099,.005,.061),(.444,.097,.118,.011,.101),(.494,.116,.137,.012,.093),
+              (.574,.127,.164,.014,.029),(.675,.151,.204,.018,-.062),(.767,.179,.249,.011,-.111),
+              (.865,.192,.284,.009,-.104),(.988,.2,.306,-.001,-.044),(1.111,.183,.257,-.018,.007),
+              (1.21,.153,.198,-.052,.026),(1.297,.092,.119,-.094,.017),(1.337,.043,.05,-.138,.008)]
+        profile=[(z,w,h,x*s,y) for z,w,h,x,y in smooth_sections(rows)]
+        spin(O,profile,shade_rows(profile,24,[twilight if r[0]<.554 else fur for r in profile]),24)
         paw((0,-.055,0),.934 if fore else .901,s*.063)
-group("CatFlag",(0,.766,.926),parent=walk)
+group("CatFlag",(0,.785,1.129),parent=walk)
 tube([(0,0,0),(.012,.248,.078),(.021,.451,.319),(.058,.518,.662),
       (.144,.534,.957),(.237,.531,1.191),(.381,.476,1.343),
       (.536,.401,1.334),(.627,.343,1.228),(.639,.33,1.161),(.638,.327,1.126)],

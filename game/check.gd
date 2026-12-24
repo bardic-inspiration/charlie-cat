@@ -32,6 +32,48 @@ func hold(key: Key, down: bool) -> void:
     Input.parse_input_event(event)
     Input.flush_buffered_events()
 
+func check_stride(r) -> void:
+    r.manual=true
+    r.heading=PI*.5
+    r.turn_rate=0.
+    r.speed=1.516
+    r.weight=1.
+    r.fast=0.
+    r.place=Vector2(-1.,1.9)
+    r.steps=0.
+    r.sample(0.,0.)
+    var first: Vector3=r.foot_positions[0]
+    var print_at := Vector2(first.x,first.y)
+    r.steps=.3
+    r.place.x=-1.+r.steps*r.WALK_STRIDE
+    r.sample(.3,0.)
+    var planted: Vector3=r.foot_positions[0]
+    check(print_at.distance_to(Vector2(planted.x,planted.y))<.001,"Planted forepaw stays put")
+    var ribs: ShaderMaterial=lab.posing.CatRibs[0]
+    var roll: Vector4=ribs.get_shader_parameter("saddle")
+    var chest: Vector3=ribs.get_shader_parameter("chest")
+    var hips: Vector3=ribs.get_shader_parameter("pelvis")
+    check(absf(chest.y-hips.y)>.05 and roll.x<-.06,"Independent shoulder and hip lift")
+    r.steps=1.-r.REAR_LEAD
+    r.place.x=-1.+r.steps*r.WALK_STRIDE
+    r.sample(.7,0.)
+    var hind: Vector3=r.foot_positions[2]
+    check(print_at.distance_to(Vector2(hind.x,hind.y))<.025,"Hind paw meets same-side front print")
+    r.steps=.81
+    r.sample(.74,0.)
+    var other: Vector4=ribs.get_shader_parameter("saddle")
+    check(other.x>.06 and lab.posing.CatRibs[1].get_shader_parameter("saddle")==other,"Rolling spine follows the other foreleg in color and ink")
+    check(lab.posing.CatFrontL[0].get_shader_parameter("toe").y>.24,"Folding wrist clears the ground")
+    r.fast=1.
+    r.speed=3.47
+    r.steps=.726
+    r.sample(1.,0.)
+    var diagonal := true
+    for i in 4:
+        var toe: Vector3=lab.posing[r.LIMBS[i]][0].get_shader_parameter("toe")
+        diagonal=diagonal and (toe.y>.3 if i==0 or i==3 else absf(toe.y)<.001)
+    check(diagonal,"Trot alternates diagonal pairs")
+
 func run() -> void:
     lab=load("res://alley.tscn").instantiate()
     root.add_child(lab)
@@ -140,6 +182,7 @@ func run() -> void:
     hold(KEY_D,false)
     for j in 60: r._travel(1./60.)
     check(r.speed==0. and r.weight<.001,"Return to standing")
+    check_stride(r)
     var original: float=lab.looks[0].evening
     tap(row+Vector2(158,0))
     lab.frozen=true

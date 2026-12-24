@@ -6,14 +6,16 @@ const LIMBS = ["CatFrontL","CatFrontR","CatRearL","CatRearR"]
 const MILK = Vector2(-3.015,1.316)
 const GARDEN = Vector2(-1.17,2.677)
 const DOCK = Vector2(4.097,1.913)
-const WALK_STRIDE = 1.31
+const WALK_STRIDE = 1.382
+const TROT_STRIDE = 1.896
+const REAR_LEAD = 1. - 1.05 / WALK_STRIDE
 const CAN = Vector2(1.34,.12)
 const HOME = Vector2(-1.427,1.485)
 
 var lab
 var rig: Node3D
 var face: Node3D
-var body: Node3D
+
 var flag: Node3D
 var bug: Node3D
 var fish: Node3D
@@ -74,7 +76,7 @@ func _init(host) -> void:
         neutral[item] = item.transform
     rig=pieces.Walker
     face=pieces.WalkHead
-    body=pieces.CatRibs
+
     flag=pieces.CatFlag
     bug=pieces.Monarch
     fish=pieces.Sardine
@@ -206,7 +208,7 @@ func _travel(dt: float) -> void:
     var distance := next.distance_to(place)
     fast=move_toward(fast,smoothstep(1.83,3.2,speed),dt*4.8)
     var motion := maxf(distance,absf(turn_rate)*dt*.407)
-    steps+=motion/lerpf(WALK_STRIDE,1.735,fast)
+    steps+=motion/lerpf(WALK_STRIDE,TROT_STRIDE,fast)
     weight=move_toward(weight,smoothstep(.02,.58,motion/dt),dt*6.)
     place=next
 
@@ -252,7 +254,7 @@ func sample(at: float, dt: float) -> void:
         pan=-15.
         pitch=49.
     elif angle==2:
-        focus=rig.position+Vector3(0,.963,0)
+        focus=rig.position+Vector3(0,1.107,0)
         width=5.12
         pan=32.*camera_side
         pitch=17.
@@ -266,12 +268,12 @@ func _stroll() -> void:
     var glance := beat(fposmod(time,7.32),.381,.941,2.021,2.711)
     var happy := beat(fposmod(time,9.89),4.21,4.62,4.726,5.31)
     yaw=clampf(angle_difference(heading,0.),-1.051,1.051)*smoothstep(-1.,-.38,cos(heading))*(.64+.394*glance)
-    chin=-.096-.116*glance+.058*fast
+    chin=-.018-.124*glance+.093*fast
     eyes=Vector2(.37*yaw,.119*glance)
     tilt+=.092*glance
     wink=maxf(wink,happy)
-    curl=.335*fast
-    focus=Vector3(place.x*.906,.782,place.y*.807+.212)
+    curl=.714*fast
+    focus=Vector3(place.x*.906,.973,place.y*.807+.212)
     width=8.29
     pan=4.
     pitch=26.
@@ -306,8 +308,8 @@ func _breakfast(t: float) -> void:
     tilt+=.124*satisfied
     curl=.29*drink
     var push := smoothstep(.624,3.58,t)
-    focus=Vector3(place.x-.477-.047*push,.981-.078*drink,place.y+.165)
-    width=6.55-push*.979
+    focus=Vector3(place.x-.477-.047*push,1.124-.134*drink,place.y+.165)
+    width=6.65-push*.724
     pan=-19.-5.*push
     pitch=20.+2.*drink
 
@@ -335,7 +337,7 @@ func _hunt(t: float) -> void:
     opening+=.181*surprise-.181*coil
     pupils+=.29*coil+.176*surprise
     wink=maxf(wink,maxf(beat(t,3.794,3.87,3.937,4.057),beat(t,6.036,6.132,6.287,6.494)))
-    focus=Vector3(place.x+.526,1.016+.469*rise-.187*coil,place.y+.17)
+    focus=Vector3(place.x+.526,1.155+.469*rise-.212*coil,place.y+.17)
     width=6.72+.274*air-.962*surprise
     pan=14.-11.*surprise
     pitch=17.+7.*coil-3.*surprise
@@ -363,8 +365,8 @@ func _heist(t: float) -> void:
     wink=maxf(wink,maxf(beat(t,4.017,4.133,4.362,4.663),beat(t,5.5,5.928,6.134,6.617)))
     eyes=Vector2(-.066-.054*proud,.131*(1.-jump)-.234*land-.184*snatch-.195*air)
     var push := smoothstep(2.59,5.502,t)
-    focus=Vector3(place.x+.616-.379*push,.947+rise*.916-.145*push,place.y+.115)
-    width=7.344+.941*air-.741*push
+    focus=Vector3(place.x+.616-.379*push,1.083+rise*.916-.145*push,place.y+.115)
+    width=7.344+.941*air-.397*push
     pan=11.-15.*push
     pitch=16.+8.*snatch+2.*push
 
@@ -372,32 +374,68 @@ func _heist(t: float) -> void:
 func _pose(t: float) -> void:
     rig.position=Vector3(place.x,rise,place.y)
     rig.rotation.y=heading
+    # Use the same phase for the loaded foreleg and its moving shoulder.
+    # A walking rear foot leads by just under a quarter-cycle. At a trot
+    # diagonal partners carry the load and compress together.
     var cycle := TAU*steps
-    var rock := weight*sin(cycle+.276)
-    var bob := -(.032+.036*fast)*cos(2.*cycle-.71)*weight
-    var breath := .012*sin(t*2.744)+bob
-    var pitch_body := spring+.524*bow
-    var shift := Vector3(.031*rock+.034*wag,breath-.845*bow,.126*dip+.231*reach.x)
-    body.rotation=Vector3(pitch_body,-.21*wag,.058*rock)
-    var center := Vector3(0,.812,0)
-    body.scale=Vector3(1.+.134*bow,1.-.366*bow,1.+.138*lunge)
-    body.position=center+shift-body.basis*center
-    var shoulders: Vector3 = body.transform*Vector3(0,.872,.501)
-    var rump: Vector3 = body.transform*Vector3(0,.846,-.552)
+    var rear_cycle := cycle+TAU*lerpf(REAR_LEAD,.5,fast)
+    var shoulder_swing := weight*sin(cycle-.137)
+    var hip_swing := weight*sin(rear_cycle-.137)
+    var breath := .016*sin(2.38*t)
+    var settle := weight*lerpf(.036,-.057,fast)
+    var front_lift := -settle*cos(2.*cycle-.562+fast*.548)
+    var rear_lift := -settle*cos(2.*rear_cycle-.682+fast*.533)
+    var landing := smoothstep(.128,.269,bow)
+    var bend := clampf(turn_rate*.079,-.147,.147)*weight
+    # Tuck the pelvis under before pushing off. The chest goes first,
+    # then the hindquarters extend and gather again just after touchdown.
+    var launch := .0
+    var catch_up := .0
+    if mode==2 or mode==3:
+        var a := t-(3.178 if mode==2 else 1.734)
+        var b := t-(3.847 if mode==2 else 2.535)
+        launch=beat(a,-.247,-.042,.01,.224)
+        catch_up=beat(b,-.082,.074,.141,.412)
+    var gather := launch+.81*catch_up
+    var stretch_z := .172*lunge-.066*landing-.079*gather
+    var press := .132*dip+.152*reach.x
+    var chest := Vector3(-.061*shoulder_swing+.026*bend,breath+front_lift-.993*bow-.064*dip-.565*spring,press+stretch_z)
+    var pelvis := Vector3(-.063*hip_swing+.153*wag,.007*sin(2.38*t-.41)+rear_lift-.421*bow+.543*spring,press*.287-stretch_z)
+    pelvis.y-=.163*gather+.041*air
+    pelvis.z+=.113*gather
+    chest.y+=.069*launch-.074*catch_up+.057*air
+    var arch := .047*weight*sin(2.*cycle+.361)+.057*landing-.036*air+.014*sin(2.38*t-.365)+.131*gather
+    var waist := Vector3(.066*weight*sin(cycle+.957)-bend-.053*wag,arch,-.023*weight*sin(2.*cycle))
+    var shoulder_roll := -.076*shoulder_swing
+    var hip_roll := -.054*hip_swing+.056*wag
+    var slide := -.127*weight*cos(cycle-.184)
+    var trail := -.089*weight*cos(rear_cycle-.156)
+    var saddle := Vector4(shoulder_roll,hip_roll,slide,trail)
+    for mat: ShaderMaterial in lab.posing.CatRibs:
+        mat.set_shader_parameter("chest",chest)
+        mat.set_shader_parameter("pelvis",pelvis)
+        mat.set_shader_parameter("lumbar",waist)
+        mat.set_shader_parameter("saddle",saddle)
     for i in 4:
-        _limb(i,shoulders if i<2 else rump)
-    flag.position=body.transform*Vector3(0,.926,-.766)
-    flag.rotation=Vector3(-.188-.922*curl-.091*sin(t*1.918),.413*sin(t*1.983)+.148*rock,-.184*sin(t*1.564)-.14*wag)
+        var side := 1. if i%2 else -1.
+        var joint := chest+Vector3(0.,shoulder_roll,slide)*side if i<2 else pelvis+Vector3(.0,hip_roll,trail)*side
+        _limb(i,joint)
+    # The base stays at the sacrum. The tip follows the change of balance
+    # late and the flag streams back when Charlie picks up speed.
+    flag.position=neutral[flag].origin+pelvis
+    flag.rotation=Vector3(-.267-.937*curl-.111*sin(t*1.918)-.097*hip_swing,.312*sin(t*1.983)+.173*hip_swing-bend,-.168*sin(t*1.564)-.17*wag+.22*hip_swing)
     for mat: ShaderMaterial in lab.posing.CatFlag:
-        mat.set_shader_parameter("curl",Vector2(.339*sin(t*2.417-.473)+.321*wag,.068*sin(t*3.41)))
-    var pull := shoulders-Vector3(0,.872,.501)
-    var neck := pull+Vector3(0,-.11*dip,.022*dip)
+        mat.set_shader_parameter("curl",Vector2(.399*sin(t*2.417-.473)+.321*wag+.247*weight*sin(rear_cycle-.682),.062*sin(t*3.41)))
+    # The neck absorbs most of the stride. Let the chin lead and the
+    # pendant follow the chest, especially in the trot.
+    var neck := chest+Vector3(.024*shoulder_swing,-.108*dip,.028*dip)
     pieces.CatRuff.position=neutral[pieces.CatRuff].origin+neck
     pieces.CatBandWalk.position=neutral[pieces.CatBandWalk].origin+neck
     pieces.CatCharmWalk.position=neutral[pieces.CatCharmWalk].origin+neck
-    pieces.CatCharmWalk.rotation=Vector3(-.193+.15*rock-.216*air,.116*sin(t*2.23)+.487*yaw,-.092+.266*rock+.526*spring)
-    face.position=Vector3(-.04*rock,1.221-.55*bob-(.143 if mode==1 else .296)*dip+nod,.936+.048*weight+.053*dip)+pull
-    face.rotation=Vector3(-.18+chin+.665*dip+.348*bow+.55*spring,yaw,tilt-.044*rock)
+    pieces.CatCharmWalk.rotation=Vector3(-.176+.133*weight*sin(2.*cycle-1.62)-.232*air,.116*sin(t*2.23)+.451*yaw,-.092+.312*weight*sin(cycle-.924)+.526*spring)
+    var head_motion := chest+Vector3(.051*shoulder_swing+.286*bend,-.692*front_lift-.066*weight+.016*weight*sin(2.*cycle+.81),.097*weight+.034*weight*sin(2.*cycle-1.4))
+    face.position=neutral[face].origin+head_motion+Vector3(0.,nod-(.292 if mode==1 else .443)*dip,.047*dip)
+    face.rotation=Vector3(-.18+chin+.665*dip+.348*bow+.55*spring+.033*weight*sin(2.*cycle+.67),yaw+1.846*bend,tilt+.035*shoulder_swing)
     for j in 2:
         var ear: Node3D = pieces.CatEarRWalk if j else pieces.CatEarLWalk
         ear.rotation.z+=(.23*air+.116*bow+.137*absf(nod))*(1. if j else -1.)
@@ -421,49 +459,62 @@ func _limb(index: int, joint: Vector3) -> void:
     var front := index<2
     var side := 1. if index%2 else -1.
     var limb: Node3D=pieces[LIMBS[index]]
-    var duty := lerpf(.632,.462,fast)
-    var stride := lerpf(WALK_STRIDE,1.735,fast)
-    var phase := fposmod(steps+.5*(index%2)+(0. if front else lerpf(.203,.482,fast)),1.)
+    var duty := lerpf(.612,.449,fast)
+    var stride := lerpf(WALK_STRIDE,TROT_STRIDE,fast)
+    var phase := fposmod(steps+.5*(index%2)+(0. if front else lerpf(REAR_LEAD,.5,fast)),1.)
     var swing := clampf((phase-duty)/(1.-duty),0.,1.)
-    # During stance, local backward travel cancels the travel of the root.
-    # During swing, the wrist folds and toes follow a low arc to the next print.
+    # In stance the paw cancels the travel of the body. On release, the
+    # carpus folds early, then straightens before the pads come down.
     var high := sin(PI*swing)
+    var carry := high*weight
+    var tuck := carry*(1.29-.871*swing)
     var travel := (duty*.5-phase+smoothstep(0.,1.,swing))*stride
-    var toe := Vector3(side*(.038*high*weight+.043*air),high*(.182+.067*fast)*weight,travel*weight)
-    if mode==0:
-        # On a turn the hind feet cut inside the front tracks. During an
-        # in-place turn each pair steps across instead of skating sideways.
+    var clearance := (.262 if front else .228)+fast*.094
+    var toe := Vector3(side*(.046*carry+.043*air-.038*weight),carry*clearance*(1.23-.476*swing),travel*weight)
+    if mode==0 and absf(turn_rate)>.001:
+        # Locate the footprint at mid-stance on the curved path, then
+        # express that fixed point in the moving body frame. Both tracks
+        # now follow the same turn center, at different radii.
         var advance := maxf(speed,.407*absf(turn_rate))
-        var ratio := turn_rate/maxf(.42,advance)
-        var along := toe.z
-        toe.x+=clampf(along*limb.position.z*ratio,-.219,.219)
-        toe.z*=clampf(speed/maxf(.42,advance)-limb.position.x*ratio,-.52,1.273)
-    var heel_roll := high*weight*(.54-.395*swing)
+        var a := clampf(toe.z*turn_rate/maxf(.42,advance),-.662,.662)
+        var radius := speed/turn_rate-(limb.position.x+toe.x)
+        var length := limb.position.z+.057
+        toe.x+=clampf(length*sin(a)+radius*(1.-cos(a)),-.247,.247)
+        toe.z=radius*sin(a)+length*(cos(a)-1.)
+    var heel_roll := tuck*(.961 if front else .771)
     var fore := 1. if front else -1.
-    var stretch := (.749 if front else .614)*lunge
+    var stretch := (.831 if front else .824)*lunge
     toe.z+=fore*(stretch+.053*side*air)+(reach.x if front else -reach.y)
-    toe.y+=air*(.414 if front else .198)+.107*side*air*air
-    if not front: heel_roll+=.685*air
+    toe.y+=air*(.487 if front else .313)+.119*side*air*air
+    if not front: heel_roll+=.938*air
+    else: heel_roll-=.242*air
     if mode==3 and rise>.0: toe.y+=air*(.217 if front else -.042)
     var paw := rig.to_global(limb.position+toe+Vector3(0,0,.057))
     if mode==0:
-        if Vector2(paw.x-2.702,paw.z-2.47).length()<.867: toe.y+=.043
-        if absf(paw.x+3.68)<.757 and absf(paw.z-2.407)<.458: toe.y+=.071
+        var rim := Vector2(paw.x-2.702,paw.z-2.47).length()
+        var grate := maxf(absf(paw.x+3.68)-.757,absf(paw.z-2.407)-.458)
+        toe.y+=.043*(1.-smoothstep(.797,.94,rim))+.071*(1.-smoothstep(-.031,.074,grate))
     var support := .939 if mode==3 and paw.x>3.064 else .0
     foot_positions[index]=Vector3(paw.x,paw.z,.741*maxf(0.,1.-3.16*absf(paw.y-support)))
-    var top := joint-Vector3(0,.872 if front else .846,limb.position.z)
-    top.x+=side*.023*bow
-    top.y+=side*.036*weight*cos(TAU*phase)*fore
-    top.z+=.106*weight*cos(TAU*phase-.648)
-    # The rear heel folds back below a forward knee. The front elbow tucks
-    # in the other direction. Retain the bulk of the haunch above the knee.
-    var hock := toe.lerp(top,.29)
-    var elbow := toe.lerp(top,.672)
-    var fold := maxf(.0,toe.y-top.y)
-    hock.z-=fold*(.118 if front else .348)+.046*weight*high
-    elbow.z+=fold*(-.423 if front else .353)+lunge*(.186 if front else -.162)
-    hock.x+=side*.164*fold
-    elbow.x+=side*.217*fold
+    # The elbow trails the paw while the forearm reaches. On the rear
+    # leg the raised heel and the forward-swinging knee frame the thigh.
+    var top := joint
+    var compression := maxf(.0,toe.y-top.y)
+    var hock := toe.lerp(top,.247 if front else .283)
+    var elbow := toe.lerp(top,.613 if front else .649)
+    var support_load := weight*smoothstep(.03,.225,phase)*(1.-smoothstep(.381,duty,phase))
+    if front:
+        hock.z+=.052*tuck-.068*compression+.029*support_load
+        elbow.z+=-.31*compression+.098*support_load-.017*carry+.247*lunge
+        hock.y+=.047*tuck
+        elbow.y+=.049*tuck-.041*support_load
+    else:
+        hock.z+=.031*support_load-.214*compression+.084*carry-.081*lunge
+        hock.y+=.038*carry
+        elbow.z+=.245*compression+.019*carry-.239*lunge
+        elbow.y+=.071*carry
+    hock.x+=side*.142*compression
+    elbow.x+=side*.202*compression
     for mat: ShaderMaterial in lab.posing[LIMBS[index]]:
         mat.set_shader_parameter("toe",toe)
         mat.set_shader_parameter("paw_roll",heel_roll)

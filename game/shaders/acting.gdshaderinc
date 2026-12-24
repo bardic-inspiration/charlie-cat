@@ -13,10 +13,51 @@ uniform vec3 hinge;
 uniform vec3 scapula;
 uniform float paw_roll = 0.;
 
+// Travel is along local +Z. The three centers can separate and turn,
+// and the left and right sides of the shoulder and pelvis roll independently.
+uniform vec3 chest;
+uniform vec3 pelvis;
+uniform vec3 lumbar;
+uniform vec4 saddle; // shoulder roll, hip roll, shoulder slide, hip slide
+uniform bool hind = false;
+
+vec3 spine(vec3 p) {
+    float z = p.z;
+    float u = smoothstep(-.61,.55,z);
+    float middle = 1.-smoothstep(.0,.607,abs(z+.019));
+    vec3 move = mix(pelvis,chest,u) + middle*lumbar;
+    float side = clamp(p.x*3.35,-1.,1.);
+    vec2 roll = mix(saddle.yw,saddle.xz,u);
+    float upper = smoothstep(.65,1.33,p.y);
+    float hill = 1.-smoothstep(.02,.386,abs(z-(z<.0?-.563:.503)));
+    move.y += side*roll.x*(.42+.58*upper);
+    move.y += hill*upper*max(0.,side*roll.x)*.677;
+    move.z += side*roll.y*upper;
+    move.x += side*abs(roll.x)*.31*hill;
+    return p+move;
+}
+
+// Smooth splines through separate toe, carpus/hock, elbow/stifle and
+// shoulder/hip positions. Shared tangents keep the silhouette continuous.
+vec3 hermite(vec3 a,vec3 b,vec3 da,vec3 db,float t) {
+    return mix(a,b,t*t*(3.-2.*t))+t*(1.-t)*((1.-t)*da-t*db);
+}
 vec3 leg_offset(float h) {
-    vec3 low = mix(toe, ankle, smoothstep(.14,.35,h));
-    vec3 high = mix(hinge,scapula,smoothstep(.553,.874,h));
-    return mix(low,high,smoothstep(.311,.591,h));
+    float low = hind ? .447 : .311;
+    float high = hind ? .755 : .682;
+    float top = hind ? 1.077 : 1.038;
+    vec3 lower_slope = (hinge-toe)/(high-.147);
+    vec3 upper_slope = (scapula-ankle)/(top-low);
+    if (h<low) {
+        float d = low-.147;
+        return hermite(toe,ankle,vec3(0.),d*lower_slope,clamp((h-.147)/d,0.,1.));
+    }
+    if (h<high) {
+        float d=high-low;
+        return hermite(ankle,hinge,d*lower_slope,d*upper_slope,(h-low)/d);
+    }
+    float d=top-high;
+    return hermite(hinge,scapula,d*upper_slope,vec3(0.),clamp((h-high)/d,0.,1.));
 }
 
 vec3 align_axis(vec3 p, vec3 a, vec3 b) {
@@ -25,15 +66,23 @@ vec3 align_axis(vec3 p, vec3 a, vec3 b) {
 }
 
 void gesture(inout vec3 p, inout vec3 normal) {
+    if (motion==7) {
+        // Rebuild the deformed normal on the tangent plane so cel bands and
+        // the ink hull track the rolling shoulder instead of the bind pose.
+        vec3 t = normalize(cross(normal,abs(normal.x)<.85?vec3(1.,0.,0.):vec3(0.,1.,0.)));
+        vec3 b = cross(normal,t);
+        vec3 center = spine(p);
+        normal = normalize(cross(spine(p+.006*t)-center,spine(p+.006*b)-center));
+        p = center;
+    }
     if (motion==5) {
-        // Taper the toe roll into the wrist and correct normals for the bend.
         float h = p.y;
-        float a = paw_roll*(1.-smoothstep(.112,.228,h));
+        float a = paw_roll*(1.-smoothstep(.131,.263,h));
         mat2 r = mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
-        p.yz = r*(p.yz-vec2(.117,.044))+vec2(.117,.044);
+        p.yz = r*(p.yz-vec2(.122,.051))+vec2(.122,.051);
         normal.yz = r*normal.yz;
         vec3 tangent = vec3(0.,1.,0.)+(leg_offset(h+.012)-leg_offset(h-.012))/.024;
-        normal.y = (normal.y-dot(normal.xz,tangent.xz))/max(.33,tangent.y);
+        normal.y = (normal.y-dot(normal.xz,tangent.xz))/max(.28,tangent.y);
         normal = normalize(normal);
         p += leg_offset(h);
     }

@@ -56,7 +56,7 @@ var frame := 0
 var monitor: Control
 var gag := -1.
 var puffs: Node2D
-const BENDS = {"CatReach":1,"CatTail":2,"CatSwitch":3,"CatKnead":4,"CatFrontL":5,"CatFrontR":5,"CatRearL":5,"CatRearR":5,"CatFlag":6}
+const BENDS = {"CatReach":1,"CatTail":2,"CatSwitch":3,"CatKnead":4,"CatFrontL":5,"CatFrontR":5,"CatRearL":5,"CatRearR":5,"CatFlag":6,"CatRibs":7}
 var posing := {}
 var rounds
 var touring := false
@@ -186,6 +186,9 @@ func _dress_block() -> void:
                 mat.next_pass = nib.duplicate()
                 mat.set_shader_parameter("motion",bend)
                 mat.next_pass.set_shader_parameter("motion",bend)
+                if node.name.begins_with("CatRear"):
+                    mat.set_shader_parameter("hind",true)
+                    mat.next_pass.set_shader_parameter("hind",true)
                 posing[family] = [mat,mat.next_pass]
                 node.extra_cull_margin = 2.
             elif family != "alley": mat.set_shader_parameter(family,true)
@@ -645,7 +648,7 @@ func _capture_rounds() -> void:
     if "--tour" in OS.get_cmdline_user_args():
         await _record_rounds()
     else:
-        for row in [["Stride",0,1.367,0.],["Stoop",1,1.564,-.846],["Milk",1,3.293,-.846],["Cream",1,4.98,-.846],["LipLick",1,5.51,-.846],["Wiggle",2,2.737,0.],["Spring",2,3.52,0.],["Butterfly",2,5.786,0.],["Leap",3,2.132,.744],["Snatch",3,4.19,.744],["Fish",3,5.34,.744]]:
+        for row in [["Stride",0,1.139,0.],["Stoop",1,1.564,-.846],["Milk",1,3.293,-.846],["Cream",1,4.98,-.846],["LipLick",1,5.51,-.846],["Wiggle",2,2.737,0.],["Spring",2,3.52,0.],["Butterfly",2,5.786,0.],["Leap",3,2.132,.744],["Snatch",3,4.19,.744],["Fish",3,5.34,.744]]:
             rounds.choose(row[1])
             phase=row[2]
             rounds.time=phase
@@ -653,8 +656,8 @@ func _capture_rounds() -> void:
             _apply_look(0)
             await _save(row[0])
         rounds.choose(0)
-        rounds.time=1.362
-        phase=1.362
+        rounds.time=1.139
+        phase=1.139
         looks[0].evening=0.
         _apply_look(0)
         add_child(monitor)
