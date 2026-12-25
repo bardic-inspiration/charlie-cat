@@ -145,7 +145,7 @@ func _make_monitor() -> void:
     output.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func _resize() -> void:
-    var s := Vector2(get_viewport().get_texture().get_size())
+    var s := Vector2(get_window().size)
     s *= minf(1.,1920. / maxf(s.x,s.y))
     canvas.size = Vector2i(s).max(Vector2i(4,4))
     for m in memories: m.size = canvas.size / 2
