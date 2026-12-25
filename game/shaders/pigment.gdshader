@@ -28,6 +28,12 @@ uniform int vignette = 0;
 uniform vec2 charlie = vec2(-.48,.7);
 uniform vec2 tin = vec2(1.34,.12);
 uniform float phase = 0.;
+// Places away from Giovanni's bring their own lamps. Each one is a center and a reach.
+uniform bool kitchen = true;
+uniform bool lantern = false;
+uniform float dapple : hint_range(0.,1.) = 1.;
+uniform int lamp_count = 0;
+uniform vec4 lamps[6];
 
 varying vec3 pigment;
 varying vec3 pos;
@@ -70,7 +76,7 @@ void fragment() {
         vec2 offset = .009*vec2(sin(phase*.71+g.x*1.5),cos(phase*.42+g.y*1.19));
         vec3 crown = texture(paper,g*.064+offset).rgb;
         float edge = length((g-vec2(.04,-.31))*vec2(.123,.173));
-        float cover = smoothstep(.27,.75,edge+.28*(crown.r-.5));
+        float cover = dapple*smoothstep(.27,.75,edge+.28*(crown.r-.5));
         float breakup = smoothstep(.25,.53, .58*crown.b+.31*crown.r+.11*grain.r+.08*grain.b+.09);
         float patch = smoothstep(.36,.64,crown.r+.26*crown.b-.08);
         cast = 1.-shade*cover*(.19+.54*breakup+.28*patch);
@@ -108,6 +114,7 @@ void fragment() {
             float door = smoothstep(2.,2.12,pos.y)*(1.-smoothstep(2.98,3.04,pos.y));
             lamp=glow*(pos.x < -2.1?door:glass)*smoothstep(2.85,3.08,-pos.z);
         }
+        if(lantern) lamp=smoothstep(.865,.94,pigment.r)*smoothstep(.54,.816,pigment.g)*(1.-smoothstep(.72,.9,pigment.b));
     }
 }
 void light() {
@@ -141,8 +148,12 @@ void light() {
         // Low evening sun gives way to a pool of tungsten under the awning.
         vec3 p = pos-vec3(-.55,1.93,-3.);
         vec3 q = pos-vec3(-3.21,2.32,-3.09);
-        float pool = exp(-dot(p*p,vec3(.242,.215,.192)))+exp(-dot(q*q,vec3(.551,.27,.31)));
-        float spill = oval(pos.xz-vec2(-.22,-1.3),vec2(2.38,1.693));
+        float pool = kitchen ? exp(-dot(p*p,vec3(.242,.215,.192)))+exp(-dot(q*q,vec3(.551,.27,.31))) : 0.;
+        float spill = kitchen ? oval(pos.xz-vec2(-.22,-1.3),vec2(2.38,1.693)) : 0.;
+        for (int i=0;i<lamp_count;++i) {
+            vec3 away = (pos-lamps[i].xyz)/lamps[i].w;
+            pool += exp(-dot(away,away));
+        }
         float gold = clamp(.826*pool+.71*spill+lamp,0.,1.);
         float v = dot(c,vec3(.299,.49,.211));
         vec3 moon = mix(c,vec3(v),.352)*mix(vec3(.288,.267,.546),vec3(.434,.614,.932),sun)+vec3(.038,.036,.113);

@@ -4,6 +4,8 @@ Double-click **Play Charlie Cat.cmd** on this PC. The launcher uses Godot 4.8 in
 
 **[Compare walking and running leaps](studies/Leap-study.mp4)** · [25-second movement reel](studies/Rounds.mp4) · [Walk controls](studies/Rounds.png) · [Earlier stride comparison](studies/Stride-study.mp4) · [Earlier portrait reel](studies/Charlie.mp4)
 
+**[Tour the neighborhood](docs/neighborhood.md):** double-click **Tour the Neighborhood.cmd** to visit six more places from the design brief, each with its own bit of mischief.
+
 ## On his rounds
 
 Charlie starts out walking a loop behind Giovanni’s. Tap the paving or use **WASD** to take over. Hold **Shift** to trot. Tap **Walk** to restart the loop. **C** cycles between the following camera, a bird’s-eye view and a close-up. Use **P** to hold a frame and **H** to hide the controls.

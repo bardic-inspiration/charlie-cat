@@ -8,3 +8,4 @@
 *.blend binary
 *.png binary
 *.mp4 binary
+*.import text eol=lf

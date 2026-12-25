@@ -1,0 +1,6 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bardic-inspiration/agent-kit/main/docs/policy.schema.json",
+  "setup": "node tools/godot.mjs --headless --path game --import",
+  "checks": "node tools/check.mjs",
+  "requiredChecks": ["gate", "kit / pr"]
+}
