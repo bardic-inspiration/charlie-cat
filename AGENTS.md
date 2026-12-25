@@ -13,7 +13,7 @@ How to work in this repo, for any agent or person. Sessions start with no memory
 | Run one test | `node --test tools/motion-notes/review.test.js` |
 | Run the project | `node tools/godot.mjs --path game` |
 
-`tools/godot.mjs` looks for Godot in `G:\apps\godot`, then on the path. Set `GODOT` to use another copy. The check needs a display, because it clicks on the running scene. [README](README.md#rebuilding-from-the-procedural-source) has the commands that rebuild the models and captures.
+`tools/godot.mjs` looks for Godot in `G:\apps\godot`, then on the path. Set `GODOT` to use another copy. The check needs a display, because it clicks on the running scene. [README](README.md#rebuilding-from-the-procedural-source) has the commands that rebuild the models and captures, and the [tour guide](docs/neighborhood.md#building-capturing-and-checking) has them for the neighborhood's places.
 
 ## Where things are written
 
