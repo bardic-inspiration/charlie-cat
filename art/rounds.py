@@ -53,39 +53,49 @@ for y,w,h,z in smooth_sections(body):
         colors.append(twilight if sin(a)>.756 else fur if sin(a)>-.52 else charcoal)
     rings.append(ring)
 loft(rings,colors)
-group('CatRuff',(0,-.675,1.166),parent=walk)
-egg(O,(.318,.368,.349),fur,(-.3,0,0),28)
-for s in (-1,1):
-    ruffle([(s*.204,-.128,-.034),(s*.269,-.154,-.106),(s*.328,-.173,-.201)],[.097,.058,.001],twilight)
-ruffle([(-.032,-.283,.037),(-.047,-.289,-.107),(-.054,-.255,-.208)],[.126,.092,.002],twilight)
-collar('Walk',(0,-.724,1.196),(.669,0,-.028),walk,.97)
+# Taper from the withers into the jaw along the axis of the collar.
+# Keep the coat under the strap clean, including the two welted edges.
+throat=(0,-.766,1.232)
+slope=(.862,0,0)
+group('CatRuff',throat,slope,walk)
+spin(O,[(-.36,.251,.243),(-.248,.328,.341),(-.145,.327,.346),
+        (-.062,.304,.326),(0,.297,.316),(.093,.29,.303),
+        (.192,.268,.265),(.274,.19,.189)],fur,48)
+collar('Walk',throat,slope,walk,.94)
+# Joint centers from the planted pad up to the shoulder or hip, expressed
+# as height and forward offset from the leg marker. These are shared by
+# the editable Blender rig and the runtime IK chains.
+chains={}
+fore_chain=[(.12,0.),(.305,-.032),(.734,-.246),(1.07,.014)]
+hind_chain=[(.12,0.),(.438,-.105),(.765,.253),(1.089,-.04)]
 # Hips, high knees, reverse hocks, straight front wrists and soft paws.
 # Closely spaced sections allow continuous joint bending in the ink and paint passes.
 for fore in (True,False):
     for s in (-1,1):
         name=('Front' if fore else 'Rear')+('R' if s>0 else 'L')
         group('Cat'+name,(s*(.217 if fore else .231),-.498 if fore else .552,0),parent=walk)
+        chains[name]=fore_chain if fore else hind_chain
         # Height, two radii, lateral offset, fore/aft offset. The long
         # forearm meets the carpus below the elbow. On a rear leg the
         # metatarsus runs back uphill to the heel before the stifle.
         rows=[(.102,.079,.083,0,-.026),(.163,.091,.093,0,-.012),(.228,.082,.088,0,.004),
-              (.316,.079,.081,.004,.009),(.446,.082,.088,.009,.028),(.579,.095,.106,.014,.073),
-              (.684,.114,.139,.014,.108),(.754,.129,.16,.014,.087),(.846,.14,.17,.009,.029),
+              (.316,.082,.087,.004,.025),(.446,.086,.098,.009,.076),(.579,.102,.125,.014,.126),
+              (.684,.119,.151,.014,.149),(.754,.131,.174,.014,.12),(.846,.14,.177,.009,.046),
               (.965,.154,.205,.002,-.025),(1.072,.162,.211,-.008,-.031),
               (1.193,.143,.174,-.031,-.014),(1.283,.096,.106,-.079,.035),
               (1.324,.033,.047,-.126,.061)] if fore else [
               (.102,.086,.089,0,-.033),(.167,.089,.096,0,-.017),(.231,.082,.09,0,.006),
               (.354,.084,.099,.005,.061),(.444,.097,.118,.011,.101),(.494,.116,.137,.012,.093),
-              (.574,.127,.164,.014,.029),(.675,.151,.204,.018,-.062),(.767,.179,.249,.011,-.111),
+              (.574,.131,.176,.014,.008),(.675,.151,.211,.018,-.108),(.767,.179,.251,.011,-.144),
               (.865,.192,.284,.009,-.104),(.988,.2,.306,-.001,-.044),(1.111,.183,.257,-.018,.007),
               (1.21,.153,.198,-.052,.026),(1.297,.092,.119,-.094,.017),(1.337,.043,.05,-.138,.008)]
         profile=[(z,w,h,x*s,y) for z,w,h,x,y in smooth_sections(rows)]
         spin(O,profile,shade_rows(profile,24,[twilight if r[0]<.554 else fur for r in profile]),24)
         paw((0,-.055,0),.934 if fore else .901,s*.063)
 group("CatFlag",(0,.785,1.129),parent=walk)
-tube([(0,0,0),(.012,.248,.078),(.021,.451,.319),(.058,.518,.662),
-      (.144,.534,.957),(.237,.531,1.191),(.381,.476,1.343),
-      (.536,.401,1.334),(.627,.343,1.228),(.639,.33,1.161),(.638,.327,1.126)],
+tube([(0,0,0),(.009,.248,.078),(.017,.451,.319),(.032,.528,.662),
+      (.058,.553,.957),(.098,.551,1.204),(.165,.532,1.388),
+      (.253,.482,1.481),(.353,.409,1.501),(.413,.362,1.472),(.441,.341,1.45)],
       [.119,.12,.114,.11,.108,.104,.101,.099,.09,.064,.009],fur,20,5)
 finish()
 
@@ -158,6 +168,62 @@ def continuous_coat():
     bpy.data.orphans_purge(do_recursive=True)
 
 continuous_coat()
+# Export the bind points independently of Blender's skinning modifier.
+# Godot rotates the same bones in its shared ink and color vertex shader.
+for name,chain in chains.items():
+    for i,(height,forward) in enumerate(chain):
+        group(name+'Joint'+str(i),(0,-forward,height),parent=bpy.data.objects['Cat'+name],empty=True)
+
+def leg_armature():
+    skin=bpy.data.objects['CatRibs']
+    data=bpy.data.armatures.new('Charlie limbs')
+    bones=bpy.data.objects.new('Charlie limbs',data)
+    skin.users_collection[0].objects.link(bones)
+    bones.parent=walk
+    bones.show_in_front=True
+    data.display_type='STICK'
+    bpy.context.view_layer.objects.active=bones
+    bones.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    trunk=data.edit_bones.new('Trunk')
+    trunk.head=(0,.55,1.06)
+    trunk.tail=(0,-.5,1.06)
+    names={}
+    for name,chain in chains.items():
+        at=bpy.data.objects['Cat'+name].location
+        points=[at+V((0,-f,h)) for h,f in chain]
+        labels=['Paw','Metacarpus','Forearm','Humerus'] if name.startswith('Front') else ['Paw','Metatarsus','Tibia','Femur']
+        names[name]=[label+'_'+name for label in labels]
+        parent=trunk
+        for i in reversed(range(4)):
+            bone=data.edit_bones.new(names[name][i])
+            bone.head=points[i]
+            bone.tail=points[i-1] if i else points[0]+V((0,-.17,-.06))
+            bone.parent=parent
+            bone.use_connect=i<3
+            parent=bone
+    bpy.ops.object.mode_set(mode='OBJECT')
+    groups={b.name:skin.vertex_groups.new(name=b.name) for b in data.bones}
+    def ease(a,b,h):
+        u=max(0.,min(1.,(h-a)/(b-a)))
+        return u*u*(3-2*u)
+    for v in skin.data.vertices:
+        x,y,h=v.co
+        name=('Front' if y<0 else 'Rear')+('R' if x>0 else 'L')
+        w=(1-ease(.55,1.08,h))*ease(.014,.16,abs(x))*ease(.07,.36,abs(y))
+        groups['Trunk'].add([v.index],1-w,'REPLACE')
+        if w==0: continue
+        chain=chains[name]
+        boundaries=[1.,ease(.12,.205,h),ease(chain[1][0]-.084,chain[1][0]+.084,h),
+                    ease(chain[2][0]-.135,chain[2][0]+.135,h),0.]
+        for i,key in enumerate(names[name]):
+            weight=w*(boundaries[i]-boundaries[i+1])
+            if weight>0: groups[key].add([v.index],weight,'REPLACE')
+    assert all(abs(sum(g.weight for g in v.groups)-1.)<1e-5 for v in skin.data.vertices)
+    modifier=skin.modifiers.new('Limb volume','ARMATURE')
+    modifier.object=bones
+    modifier.use_deform_preserve_volume=True
+
 kits=[]
 def set_piece(title,name,p=O):
     col(title)
@@ -351,5 +417,6 @@ for screen in bpy.data.screens:
         space.region_3d.view_perspective='ORTHO'
         space.region_3d.view_distance=4.
 bpy.context.preferences.filepaths.save_version=0
-bpy.ops.wm.save_as_mainfile(filepath=str(root/'art'/'Rounds.blend'),compress=True)
 bpy.ops.export_scene.gltf(filepath=str(root/'game'/'models'/'Rounds.glb'),export_format='GLB',export_vertex_color='ACTIVE',export_materials='NONE',export_yup=True)
+leg_armature()
+bpy.ops.wm.save_as_mainfile(filepath=str(root/'art'/'Rounds.blend'),compress=True)

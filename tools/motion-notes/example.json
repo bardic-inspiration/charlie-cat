@@ -1,0 +1,97 @@
+{
+  "format": "charlie-cat/motion-notes@1",
+  "project": "Charlie Cat",
+  "direction": "Example pass. Make the pounce feel more eager without changing the landing time.",
+  "timing": "Zero-based, inclusive [first,last] frames. Times refer to frame starts.",
+  "coordinates": "Marks use full video [x,y] in 0..1 from top left. Arrow runs tail to tip. Ellipse uses opposite bounding corners.",
+  "sources": [
+    {
+      "file": "studies/Rounds.mp4",
+      "fps": 24,
+      "frames": 595
+    }
+  ],
+  "notes": [
+    {
+      "file": "studies/Rounds.mp4",
+      "shot": "Butterfly",
+      "frames": [
+        335,
+        335
+      ],
+      "video_seconds": [
+        13.958333,
+        13.958333
+      ],
+      "shot_frames": [
+        84,
+        84
+      ],
+      "godot": {
+        "script": "game/rounds.gd",
+        "functions": [
+          "_hunt",
+          "_butterfly"
+        ],
+        "clock": "rounds.time",
+        "seconds": [
+          3.5,
+          3.5
+        ],
+        "rate": 1
+      },
+      "intent": "Change",
+      "target": "Leading front paw",
+      "text": "Reach a little farther forward at the top of the jump, following the arrow.",
+      "marks": [
+        {
+          "frame": 335,
+          "tool": "arrow",
+          "points": [
+            [
+              0.621,
+              0.617
+            ],
+            [
+              0.665,
+              0.595
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "file": "studies/Rounds.mp4",
+      "shot": "Butterfly",
+      "frames": [
+        328,
+        343
+      ],
+      "video_seconds": [
+        13.666667,
+        14.291667
+      ],
+      "shot_frames": [
+        77,
+        92
+      ],
+      "godot": {
+        "script": "game/rounds.gd",
+        "functions": [
+          "_hunt",
+          "_butterfly"
+        ],
+        "clock": "rounds.time",
+        "seconds": [
+          3.208333,
+          3.833333
+        ],
+        "rate": 1
+      },
+      "intent": "Keep",
+      "target": "Eyes",
+      "text": "Keep the gaze locked on the butterfly through the jump.",
+      "marks": []
+    }
+  ]
+}

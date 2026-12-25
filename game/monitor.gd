@@ -41,6 +41,7 @@ func layout() -> void:
 
 func _has_point(point: Vector2) -> bool:
     if clean: return false
+    if _leap_button().has_point(point): return true
     if Rect2(row,Vector2(595,50)).has_point(point): return true
     return Rect2(left,Vector2(W,H)).has_point(point) or (panel and Rect2(top,P).has_point(point))
 
@@ -61,6 +62,10 @@ func _text(p: Vector2, value: String, color := TYPE, px := 17, bold := true) -> 
 
 func _seg(x: float,y: float,xx: float,yy: float,c := TYPE,w := 2.) -> void:
     draw_line(Vector2(x,y),Vector2(xx,yy),c,w,true)
+
+func _leap_button() -> Rect2:
+    if host.rounds.mode in [0,3]: return Rect2(row+Vector2(605,0),Vector2(98,50))
+    return Rect2()
 
 func _draw() -> void:
     if clean: return
@@ -92,6 +97,10 @@ func _draw() -> void:
         else:
             draw_colored_polygon(PackedVector2Array([Vector2(x+16,18),Vector2(x+26,25),Vector2(x+16,32)]),accent)
         _text(Vector2(x+35,31),SCENES[i],paper,16)
+    if selected in [0,3]:
+        _box(Vector2(605,0),Vector2(98,50),SOFT if hover=="leap" else INK,10,true)
+        var label := "Leap   J" if selected==0 else ("Run up" if host.rounds.energy<.5 else "Walk up")
+        _text(Vector2(621,31),label,dye,16)
     draw_set_transform(left)
     _box(Vector2.ZERO,Vector2(W,H),INK,12,true)
     for entry in [["prev",5,46],["next",211,44],["angle",264,134],["play",410,129],["tune",551,95],["rest",657,101]]:
@@ -159,6 +168,7 @@ func _dial(x: float) -> void:
     queue_redraw()
 
 func _target(pos: Vector2) -> String:
+    if _leap_button().has_point(pos): return "leap"
     if Rect2(row,Vector2(595,50)).has_point(pos):
         for j in 5:
             if pos.x-row.x<EDGES[j+1]: return "pick"+str(j)
@@ -186,6 +196,9 @@ func _gui_input(event: InputEvent) -> void:
         return
     var p: Vector2 = event.position-top
     match _target(event.position):
+        "leap":
+            if host.rounds.mode==0: host.rounds.leap()
+            else: host.rounds.choose(3,host.rounds.RUN_SPEED if host.rounds.energy<.5 else host.rounds.WALK_SPEED)
         "prev": host._apply_look(host.active-1)
         "next": host._apply_look(host.active+1)
         "pick0","pick1","pick2","pick3":

@@ -5,6 +5,12 @@ var walking_to := false
 var target := Vector2.ZERO
 var mode := -1
 var story_time := .0
+var leaping := false
+var takeoff := Vector2.ZERO
+var landing := Vector2.ZERO
+var leap_age := 0.
+var flight := 0.
+var energy := 0.
 var night := 0.
 var clock := 0.
 var falling := -1.
@@ -48,9 +54,9 @@ func _draw() -> void:
     if mode==2:
         _dust(story_time-3.171,Vector3(-1.601,.048,2.573),unit)
         _dust(story_time-3.831,Vector3(1.261,.041,3.796),unit)
-    if mode==3:
-        _dust(story_time-1.738,Vector3(1.121,.057,1.437),unit)
-        _dust(story_time-2.542,Vector3(4.328,.984,2.121),unit*.744)
+    if leaping:
+        _dust(leap_age,Vector3(takeoff.x,.057,takeoff.y),unit*(.56+.59*energy))
+        _dust(leap_age-flight,Vector3(landing.x,.984 if mode==3 else .045,landing.y),unit*(.41+.63*energy))
     if falling>=.81:
         var t := (falling-.81)/.51
         if t>=1.: return

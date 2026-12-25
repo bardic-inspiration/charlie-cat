@@ -8,6 +8,8 @@ const GARDEN = Vector2(-1.17,2.677)
 const DOCK = Vector2(4.097,1.913)
 const WALK_STRIDE = 1.382
 const TROT_STRIDE = 1.81
+const WALK_SPEED = 1.516
+const RUN_SPEED = 3.47
 const REAR_LEAD = 1. - 1.05 / WALK_STRIDE
 const CAN = Vector2(1.34,.12)
 const HOME = Vector2(-1.427,1.485)
@@ -30,11 +32,31 @@ var steps := 0.
 var weight := 0.
 var fast := 0.
 var speed := 0.
+var approach_speed := 0.
+var energy := 0.
+var leap_active := false
+var leap_origin := Vector2.ZERO
+var leap_vector := Vector2.ZERO
+var release_point := Vector2.ZERO
+var contact_point := Vector2.ZERO
+var leap_start := 0.
+var entry_weight := 0.
+var entry_turn := 0.
+var entry_steps := 0.
+var entry_fast := 0.
+var drive := 0.
+var absorb := 0.
+var bank := 0.
+var fore_lift := 0.
+var hind_lift := 0.
+var leap_age := 0.
+var flight := 0.
 var canopy: Node3D
 var preset_time := 0.
 var deck: ShaderMaterial
 var camera_side := 1.
-var patrol_last := 0.
+const LOOP_SAMPLES = 512
+var patrol_steps := PackedFloat64Array([0.])
 var manual := false
 var goal := HOME
 var route: Array[Vector2] = []
@@ -43,6 +65,8 @@ var seeking := false
 var angle := 0
 var foot_positions := PackedVector3Array()
 var gait := PackedVector4Array()
+const LimbRig = preload("res://limb_rig.gd")
+var legs: LimbRig
 var reach := Vector2.ZERO
 var rise := 0.
 var bow := 0.
@@ -61,6 +85,9 @@ var eyes := Vector2.ZERO
 var lick := 0.
 var dip := 0.
 var curl := 0.
+var sit_back := 0.
+var lock_on := 0.
+var target := Vector3.ZERO
 var held := 0.
 var focus := Vector3.ZERO
 var pitch := 24.
@@ -83,9 +110,21 @@ func _init(host) -> void:
     fish=pieces.Sardine
     foot_positions.resize(4)
     gait.resize(16)
+    legs=LimbRig.new(pieces,LIMBS)
+    # Count the extra travel of the shoulders on the tight ends of the loop.
+    # Inverting this table lets each paw find its landing before the root turns.
+    for i in LOOP_SAMPLES:
+        var tangent := _tangent((i+.5)*TAU/LOOP_SAMPLES)
+        var turn := 3.34*1.017/tangent.length_squared()
+        var distance := sqrt(tangent.length_squared()+pow(1.04*turn,2.))
+        patrol_steps.append(patrol_steps[i]+distance*TAU/(LOOP_SAMPLES*WALK_STRIDE))
     for n in [rig,pieces.MilkBar,pieces.Garden,pieces.FishStand]: n.visible=false
 
-func choose(which: int) -> void:
+func choose(which: int, pace := -1.) -> void:
+    var incoming := speed if mode==0 and manual and not leap_active else WALK_SPEED
+    if which==3 and mode==3: incoming=approach_speed
+    leap_active=false
+    _set_approach((incoming if pace<0. else pace) if which==3 else 0.)
     if mode>0:
         lab.looks[0].evening=preset_time
     elif which>0:
@@ -122,11 +161,11 @@ func choose(which: int) -> void:
         turn_rate=0.
         fast=0.
         steps=0.
-        patrol_last=0.
         camera_side=1.
     if lab.monitor: lab.monitor.queue_redraw()
 
 func direct(p: Vector2) -> void:
+    if leap_active: return
     manual=true
     goal=limit_point(p)
     route.clear()
@@ -156,6 +195,28 @@ func limit_point(p: Vector2) -> Vector2:
         p.y=maxf(p.y,lerpf(CAN.y,-.505,(d-1.318)/.362))
     return p
 
+func _tangent(u: float) -> Vector2:
+    return Vector2(-3.34*sin(u),1.017*cos(u))
+
+func _loop_point(u: float) -> Vector2:
+    return Vector2(3.34*cos(u),2.502+1.017*sin(u))
+
+func _distance_at(u: float) -> float:
+    var f := fposmod(u,TAU)*LOOP_SAMPLES/TAU
+    var i := floori(f)
+    return floorf(u/TAU)*patrol_steps[-1]+lerpf(patrol_steps[i],patrol_steps[i+1],f-i)
+
+func _print_at(step: float, rest: Vector2) -> Vector2:
+    var d := fposmod(step+_distance_at(-1.901),patrol_steps[-1])
+    var i := maxi(1,patrol_steps.bsearch(d))
+    var u := (i-1+inverse_lerp(patrol_steps[i-1],patrol_steps[i],d))*TAU/LOOP_SAMPLES
+    var tangent := _tangent(u)
+    var forward := tangent.normalized()
+    # Widen the landing tracks before the bend so opposite paws can
+    # support him at once without crossing as the shoulders rotate.
+    rest.x+=signf(rest.x)*.136*(1.-smoothstep(1.18,2.37,tangent.length()))
+    return _loop_point(u)+forward*rest.y+forward.orthogonal()*rest.x
+
 func _travel(dt: float) -> void:
     var stick := Vector2(float(Input.is_key_pressed(KEY_D))-float(Input.is_key_pressed(KEY_A)),float(Input.is_key_pressed(KEY_S))-float(Input.is_key_pressed(KEY_W)))
     if stick.length()>.1:
@@ -166,20 +227,13 @@ func _travel(dt: float) -> void:
         # A loose loop up the sunny side of the alley. Arc distance drives
         # the paw cycle so changing speed doesn't drag a planted foot.
         var u := time*.628-1.901
-        var q := Vector2(3.34*cos(u),2.502+1.017*sin(u))
-        var tangent := Vector2(-3.34*sin(u),1.017*cos(u))
+        var tangent := _tangent(u)
         var pace := tangent.length()*.628
         var facing := atan2(tangent.x,tangent.y)
-        if time<patrol_last: steps=0.
-        if time>patrol_last:
-            var ticks := ceili((time-patrol_last)*60.)
-            for j in ticks:
-                var a := lerpf(patrol_last,time,(j+.5)/ticks)*.628-1.901
-                steps+=.628*(time-patrol_last)*Vector2(-3.34*sin(a),1.017*cos(a)).length()/(ticks*WALK_STRIDE)
-        patrol_last=time
+        steps=_distance_at(u)-_distance_at(-1.901)
         turn_rate=-.628*3.34*1.017/tangent.length_squared()
         heading=facing
-        place=q
+        place=_loop_point(u)
         weight=1.
         speed=pace
         fast=0.
@@ -198,7 +252,7 @@ func _travel(dt: float) -> void:
         var desired := atan2(stick.x,stick.y)
         heading=rotate_toward(heading,desired,dt*5.85)
         var alignment := cos(angle_difference(heading,desired))
-        target_speed=(3.47 if Input.is_key_pressed(KEY_SHIFT) else 1.516)*smoothstep(.2,.961,alignment)
+        target_speed=(RUN_SPEED if Input.is_key_pressed(KEY_SHIFT) else WALK_SPEED)*smoothstep(.2,.961,alignment)
         if seeking: target_speed=minf(target_speed,route[0].distance_to(place)*4.789)
     speed=move_toward(speed,target_speed,dt*8.8)
     var wanted := place+Vector2(sin(heading),cos(heading))*speed*dt
@@ -208,11 +262,102 @@ func _travel(dt: float) -> void:
     var next := place.move_toward(bounded,speed*dt)
     turn_rate=lerpf(turn_rate,angle_difference(last_heading,heading)/dt,minf(1.,dt*15.))
     var distance := next.distance_to(place)
+    speed=minf(speed,distance/dt)
     fast=move_toward(fast,smoothstep(1.83,3.2,speed),dt*4.8)
     var motion := maxf(distance,absf(turn_rate)*dt*.407)
     steps+=motion/lerpf(WALK_STRIDE,TROT_STRIDE,fast)
     weight=move_toward(weight,smoothstep(.02,.58,motion/dt),dt*6.)
     place=next
+
+func _set_approach(pace: float) -> void:
+    approach_speed=clampf(pace,0.,RUN_SPEED)
+    energy=smoothstep(WALK_SPEED,RUN_SPEED,approach_speed)
+    flight=lerpf(.546,.618,energy)
+
+func leap() -> bool:
+    if mode!=0 or leap_active or lab.frozen: return false
+    _set_approach(speed)
+    var forward := Vector2(sin(heading),cos(heading))
+    var distance := lerpf(1.376,3.106,energy)
+    # Restrict the whole sweep, including the braking step, to the same
+    # clear lane as a walk. Refuse a jump facing directly into a wall.
+    var free := 0.
+    for i in range(1,49):
+        var test := place+forward*distance*i/48.
+        if test.distance_to(limit_point(test))>.001: break
+        free=distance*i/48.
+    if free<.69: return false
+    leap_active=true
+    manual=true
+    seeking=false
+    route.clear()
+    leap_start=time
+    leap_origin=place
+    leap_vector=forward*free
+    release_point=place+forward*(minf(.16*free,.5*approach_speed*lerpf(.346,.17,energy))-.49)
+    contact_point=place+forward*(free+.52)
+    entry_weight=weight
+    entry_steps=steps
+    entry_fast=fast
+    entry_turn=turn_rate
+    return true
+
+func _bound(t: float) -> void:
+    var prep := lerpf(.346,.17,energy)
+    var age := t-leap_start-prep
+    var duration := lerpf(.305,.419,energy)
+    var recovery := clampf((age-flight)/duration,0.,1.)
+    var u := clampf((age+prep)/prep,0.,1.)
+    var wind := approach_speed*prep*(u-.5*u*u)
+    var coast := lerpf(.041,.124,energy)
+    var lead := minf(.16,.5*approach_speed*prep/leap_vector.length())*u*(2.-u)
+    var progress := lead+(1.-lead-coast)*clampf(age/flight,0.,1.)+coast*recovery*(2.-recovery)
+    place=leap_origin+leap_vector*progress
+    steps=entry_steps+wind/lerpf(WALK_STRIDE,TROT_STRIDE,entry_fast)
+    weight=entry_weight*(1.-smoothstep(.0,.88,u))
+    fast=entry_fast*(1.-u)
+    turn_rate=entry_turn*(1.-u)
+    speed=approach_speed*(1.-u)
+    _stroll()
+    _launch(age,flight,0.,prep)
+    var forward := leap_vector.normalized()
+    var mark := leap_origin+leap_vector+forward*1.97
+    target=Vector3(mark.x,.11,mark.y)
+    lock_on=smoothstep(.0,.87,u)*(1.-smoothstep(-.02,1.,recovery))
+    wink*=1.-lock_on
+    focus.y+=.53*rise
+    if recovery>=1.:
+        leap_active=false
+        energy=0.
+
+# A single set of beats for level jumps and the climb to the fish counter.
+# Age zero is hind-paw release. Energy is latched before deceleration.
+func _launch(age: float, duration: float, height: float, prep: float) -> void:
+    leap_age=age
+    flight=duration
+    var e := energy
+    var u := clampf(age/duration,0.,1.)
+    var after := age-duration
+    var coil := beat(age,-prep,-.082,-.068,.078)
+    var catch := beat(after,-.05,.079,.109,.291+.123*e)
+    drive=beat(age,-prep*.75,-.073,-.029,.151)
+    absorb=beat(after,.012,.128,.16,.29+.12*e)
+    air=sin(PI*u)
+    rise=height*u+(.517+.356*height+.193*e)*4.*u*(1.-u)
+    spring=air*(-.48-.191*height-.297*e+u*(.814+.137*height+.52*e))
+    bow=(.258+.086*e)*coil+(.223+.126*e)*catch
+    sit_back=(.084+.046*e)*drive+.061*absorb
+    lunge=(.795+.344*e)*beat(u,.0,.367,.524,.992)
+    fore_lift=beat(age,-.079,.12,.44*duration,duration)
+    hind_lift=beat(age,.0,.37*duration,.75*duration,duration+.087+.049*e)
+    # The fast leap rolls one shoulder forward. The tail counters the
+    # twist and the opposite paw checks the overshoot on landing.
+    bank=e*(air*sin(TAU*u+.44)-.79*catch+.37*beat(after,.142,.218,.23,.38))
+    tilt+=.146*bank
+    yaw+=.109*bank
+    nod+=-.053*coil+.048*air-.068*e*catch
+    curl+=.335*coil+.947*air+.32*catch
+    opening+=.146*e*(air+catch)
 
 func sample(at: float, dt: float) -> void:
     time=at
@@ -231,6 +376,13 @@ func sample(at: float, dt: float) -> void:
     lick=0.
     dip=0.
     curl=0.
+    sit_back=0.
+    lock_on=0.
+    drive=0.
+    absorb=0.
+    bank=0.
+    fore_lift=0.
+    hind_lift=0.
     held=0.
     reach=Vector2.ZERO
     wink=beat(fposmod(t,6.78),.652,.737,.754,.851)
@@ -240,8 +392,10 @@ func sample(at: float, dt: float) -> void:
     var scale_factor: float = float(lab.canvas.size.x)/lab.canvas.size.y
     match mode:
         0:
-            if dt>0. or not manual: _travel(dt)
-            _stroll()
+            if leap_active: _bound(t)
+            else:
+                if dt>0. or not manual: _travel(dt)
+                _stroll()
         1: _breakfast(t)
         2: _hunt(t)
         3: _heist(t)
@@ -296,11 +450,14 @@ func _approach(start: Vector2, end: Vector2, duration: float) -> void:
 
 func _breakfast(t: float) -> void:
     _approach(Vector2(-.55,.575),MILK,2.12)
+    target=pieces.MilkRing.global_position
+    lock_on=beat(t,.27,1.11,2.475,2.837)
     var drink := beat(t,2.124,2.836,4.375,5.049)
     var satisfied := smoothstep(4.551,5.272,t)
     var laps := sin((t-2.8)*16.)
     dip=drink
-    bow=.264*drink
+    sit_back=.163*beat(t,2.507,3.286,4.114,4.962)
+    bow=.264*drink+.072*lock_on*(1.-drink)
     nod=.026*laps*drink
     lick=drink*maxf(.0,laps)+beat(t,5.131,5.301,5.466,5.72)
     wink=maxf(wink,maxf(beat(t,2.67,3.07,4.317,4.878),beat(t,5.186,5.513,5.792,6.321)))
@@ -308,7 +465,7 @@ func _breakfast(t: float) -> void:
     chin=.046-.177*satisfied
     eyes=Vector2(.223*satisfied,-.23+.34*satisfied)
     tilt+=.124*satisfied
-    curl=.29*drink
+    curl=.486+.105*drink+.146*satisfied
     var push := smoothstep(.624,3.58,t)
     focus=Vector3(place.x-.477-.047*push,1.124-.134*drink,place.y+.165)
     width=6.65-push*.724
@@ -316,28 +473,37 @@ func _breakfast(t: float) -> void:
     pitch=20.+2.*drink
 
 func _hunt(t: float) -> void:
-    _approach(Vector2(-2.601,2.082),GARDEN,2.264)
-    var coil := beat(t,.375,2.05,3.117,3.342)
-    var jump := clampf((t-3.178)/.669,0.,1.)
-    var land := beat(t,3.642,3.907,4.25,4.949)
+    var run := Vector2(1.872,.78)
+    _approach(Vector2(-2.601,2.082),GARDEN-run*.15,2.264)
+    target=_flutter(t)
+    lock_on=1.-smoothstep(3.26,3.68,t)
+    var stalk := 1.-smoothstep(3.062,3.261,t)
+    var coil := beat(t,.18,2.25,3.083,3.265)
+    var load := beat(t,2.458,3.09,3.105,3.286)
+    var jump := clampf((t-3.178)/.622,0.,1.)
+    var land := beat(t,3.697,3.914,4.135,4.949)
     var surprise := smoothstep(4.144,5.17,t)
     var track := beat(t,3.943,4.303,4.856,5.452)
     var departure := smoothstep(6.264,7.138,t)
-    place+=Vector2(1.872,.78)*jump
-    bow=.294*coil+.281*land
+    place+=run*1.15*jump
+    bow=.19*stalk+.148*coil+.087*load+.323*land
+    sit_back=.059*coil+.121*load
     air=sin(jump*PI)
-    lunge=air
-    rise=.578*4.*jump*(1.-jump)
-    spring=air*(2.*jump-1.)*.376
-    wag=sin(19.*t)*beat(t,2.078,2.28,3.039,3.234)
-    curl=.727*coil+.974*air+.51*land
-    reach=Vector2(.374*land,.09*coil)
+    nod=-.102*stalk-.052*coil+.038*load+.058*air
+    lunge=beat(t,3.113,3.448,3.54,3.829)
+    rise=.551*4.*jump*(1.-jump)
+    spring=air*(2.*jump-1.)*.617
+    var tension := clampf((t-2.32)/.81,0.,1.)
+    wag=.49*tension*sin(9.*tension+6.*tension*tension)*(1.-smoothstep(3.077,3.207,t))
+    curl=.33*stalk+.668*beat(t,.27,1.986,3.151,3.592)+.85*beat(t,3.147,3.41,3.68,4.123)+.413*land+.389*surprise
+    reach=Vector2(.367*land,-.055*coil)
     yaw=-.185-.733*surprise-.317*departure
     tilt-=.172*beat(t,4.61,5.17,6.43,6.932)
     chin=.263*coil-.155*surprise+.357*air+.242*land-.327*track-.193*departure
     eyes=Vector2(.106-.164*surprise+.178*track-.208*departure,-.145+.167*surprise-.097*coil-.273*air+.362*track+.27*departure)
-    opening+=.181*surprise-.181*coil
-    pupils+=.29*coil+.176*surprise
+    opening+=.181*surprise-.188*stalk+.37*beat(t,.451,1.912,3.493,3.792)
+    pupils+=.463*coil+.176*surprise
+    wink*=1.-stalk
     wink=maxf(wink,maxf(beat(t,3.794,3.87,3.937,4.057),beat(t,6.036,6.132,6.287,6.494)))
     focus=Vector3(place.x+.526,1.155+.469*rise-.212*coil,place.y+.17)
     width=6.72+.274*air-.962*surprise
@@ -345,26 +511,51 @@ func _hunt(t: float) -> void:
     pitch=17.+7.*coil-3.*surprise
 
 func _heist(t: float) -> void:
-    var start := Vector2(1.574,1.522)
-    _approach(Vector2(-.29,1.232),start,1.448)
-    var coil := beat(t,1.242,1.622,1.702,1.871)
-    var jump := clampf((t-1.734)/.801,0.,1.)
-    var land := beat(t,2.38,2.611,2.675,3.179)
+    var direction := Vector2(1.,.155).normalized()
+    var start := DOCK-direction*(2.553+.371*energy)
+    var takeoff := 1.734
+    var duration := .801-.129*energy
+    var prep := .57-.375*energy
+    var age := t-takeoff
+    var pace := maxf(WALK_SPEED,approach_speed)
+    var brake := lerpf(.334,.215,energy)
+    var cruise := takeoff-prep-.053*energy
+    var run_time := minf(t,cruise)
+    var acceleration := 1.04*energy
+    var walk := minf(run_time,acceleration)
+    var distance := pace*(run_time-.5*walk*(2.-walk/maxf(.001,acceleration)))
+    var stop := clampf((t-cruise)/brake,0.,1.)
+    distance+=pace*brake*stop*(1.-.5*stop)
+    var total := pace*(cruise-.5*acceleration+.5*brake)
+    var jump := clampf(age/duration,0.,1.)
+    var after := age-duration
+    var settle := clampf(after/.327,0.,1.)
+    var coast := .177*energy
+    place=start-direction*(total-distance) if age<0. else start.lerp(DOCK-direction*coast,jump)+direction*coast*settle*(2.-settle)
+    heading=atan2(direction.x,direction.y)
+    release_point=start-direction*.48
+    contact_point=DOCK+direction*.48
+    speed=pace*(minf(1.,t/acceleration) if acceleration>0. else 1.)*(1.-stop)
+    weight=smoothstep(0.,.42,speed)*(1.-smoothstep(cruise,cruise+brake*.75,t))
+    fast=energy*smoothstep(.13,1.,t)*(1.-smoothstep(cruise+brake*.75,takeoff,t))
+    steps=.078+distance/lerpf(WALK_STRIDE,TROT_STRIDE,energy)
+    target=fish.get_parent_node_3d().to_global(neutral[fish].origin)
+    lock_on=beat(t,-.26,.654,3.725,4.056)
+    var land := beat(after,-.155,.076,.14,.644)
     var snatch := beat(t,3.381,4.05,4.263,4.94)
     var proud := smoothstep(4.287,5.23,t)
-    place=start.lerp(DOCK,jump) if t>=1.734 else place
-    air=sin(PI*jump)
-    rise=.939*jump+.851*4.*jump*(1.-jump)
-    spring=air*(-.41+.575*jump)
-    bow=.235*coil+.227*land+.241*snatch
+    var sight := beat(t,.146,.689,.822,1.37)
+    _launch(age,duration,.939,prep)
+    nod+=.096*sight
+    bow+=.054*sight+.241*snatch
     dip=snatch
-    lunge=.94*air
-    curl=.32*coil+.96*air+.28*land
+    curl+=.172+.174*smoothstep(2.79,3.657,t)+.46*fast
     held=smoothstep(4.059,4.207,t)
     chin=-.163*(1.-jump)+.138*land-.061*proud+.243*air
-    yaw=-.151-1.04*proud+.126*snatch+.14*beat(t,2.68,2.92,3.05,3.376)
-    tilt+=.138*proud
-    wink=maxf(wink,maxf(beat(t,4.017,4.133,4.362,4.663),beat(t,5.5,5.928,6.134,6.617)))
+    yaw+=-.151-1.04*proud+.126*snatch+.14*beat(t,2.68,2.92,3.05,3.376)
+    tilt+=.138*proud-.116*sight
+    var slow_blink := .36*beat(t,5.416,5.703,6.36,6.868)+.64*beat(t,5.686,5.986,6.174,6.537)
+    wink=maxf(wink,maxf(beat(t,4.017,4.133,4.362,4.663),slow_blink))
     eyes=Vector2(-.066-.054*proud,.131*(1.-jump)-.234*land-.184*snatch-.195*air)
     var push := smoothstep(2.59,5.502,t)
     focus=Vector3(place.x+.616-.379*push,1.083+rise*.916-.145*push,place.y+.115)
@@ -384,62 +575,89 @@ func _pose(t: float) -> void:
     var shoulder_swing := weight*sin(cycle-.137)
     var hip_swing := weight*sin(rear_cycle-.137)
     var breath := (.014-.009*weight)*sin(2.38*t)
-    var settle := weight*lerpf(.011,-.023,fast)
+    var settle := weight*lerpf(.021,-.023,fast)
     var front_lift := -settle*cos(2.*cycle-.562+fast*.548)
     var rear_lift := -settle*cos(2.*rear_cycle-.682+fast*.533)
     var landing := smoothstep(.128,.269,bow)
     var bend := clampf(turn_rate*.059,-.117,.117)*weight
     # Tuck the pelvis under before pushing off. The chest goes first,
     # then the hindquarters extend and gather again just after touchdown.
-    var launch := .0
-    var catch_up := .0
-    if mode==2 or mode==3:
-        var a := t-(3.178 if mode==2 else 1.734)
-        var b := t-(3.847 if mode==2 else 2.535)
+    var launch := drive
+    var catch_up := absorb
+    if mode==2:
+        var a := t-3.178
+        var b := t-3.8
         launch=beat(a,-.247,-.042,.01,.224)
         catch_up=beat(b,-.082,.074,.141,.412)
     var gather := launch+.81*catch_up
-    var stretch_z := .172*lunge-.066*landing-.079*gather
+    var stretch_z := .226*lunge-.041*landing-.079*gather
     var press := .132*dip+.152*reach.x
     var chest := Vector3(-.016*shoulder_swing+.026*bend,breath+front_lift-.993*bow-.064*dip-.565*spring,press+stretch_z)
     var pelvis := Vector3(-.023*hip_swing+.153*wag,.007*sin(2.38*t-.41)+rear_lift-.421*bow+.543*spring,press*.287-stretch_z)
-    pelvis.y-=.163*gather+.041*air
-    pelvis.z+=.113*gather
+    pelvis.y-=.098*gather+.041*air+sit_back
+    pelvis.z-=.058*gather
+    chest.x+=.119*bank
+    pelvis.x-=.089*bank
+    chest.z+=.082*lock_on-.46*sit_back
     chest.y+=.069*launch-.074*catch_up+.057*air
     var arch := .009*weight*sin(2.*cycle+.361)+.057*landing-.036*air+.006*sin(2.38*t-.365)+.116*gather
     var waist := Vector3(.018*weight*sin(cycle+.957)-bend-.053*wag,arch,-.006*weight*sin(2.*cycle))
-    var shoulder_roll := -.023*shoulder_swing
-    var hip_roll := -.021*hip_swing+.056*wag
+    var shoulder_roll := -.023*shoulder_swing+.095*bank
+    var hip_roll := -.021*hip_swing+.056*wag-.066*bank
     var slide := -.043*weight*cos(cycle-.184)
     var trail := -.033*weight*cos(rear_cycle-.156)
     var saddle := Vector4(shoulder_roll,hip_roll,slide,trail)
     for i in 4: _step(i)
-    if mode==0: _clearance()
+    if mode==0 and manual: _clearance()
     for i in 4:
         var side := 1. if i%2 else -1.
         var joint := chest+Vector3(0.,shoulder_roll,slide)*side if i<2 else pelvis+Vector3(.0,hip_roll,trail)*side
         _limb(i,joint)
     # The base stays at the sacrum. The tip follows the change of balance
     # late and the flag streams back when Charlie picks up speed.
-    var tail := Basis.from_euler(Vector3(-.267-.937*curl-.068*sin(t*1.918)-.029*hip_swing,.234*sin(t*1.983)+.055*hip_swing-bend,-.131*sin(t*1.564)-.17*wag+.047*hip_swing))
+    var happy := 1. if mode==1 else 0.
+    var wave := (2.73+happy*1.46)*t+.42*sin(1.84*t)+.15*hip_swing+1.25*bank
+    var swing := .254+.146*weight+.183*happy+.372*energy*air
+    var stream := minf(1.,curl)
+    var low := (1.-smoothstep(3.207,3.754,t))*stream if mode==2 else .0
+    var tail_root := Basis.from_euler(Vector3(-.103-.521*stream,.44*swing*sin(wave)-bend,-.09*wag))
+    var tail_mid := _tail_arc(wave-.63,swing,-.267-1.094*stream-.243*low,bend)
+    var tail_tip := _tail_arc(wave-1.41,swing*1.34,-.253-1.183*stream-.457*low+.11*sin(4.8*t)+.19*happy,bend)
+    # The neck absorbs most of the stride. Aim after positioning the head
+    # so the eyes also compensate for takeoff and the height of the crate.
+    var head_motion := chest+Vector3(.011*shoulder_swing+.237*bend,-.68*front_lift-.066*weight+.003*weight*sin(2.*cycle+.81),.097*weight+.007*weight*sin(2.*cycle-1.4))
+    face.position=neutral[face].origin+head_motion+Vector3(0.,nod-(.292 if mode==1 else .443)*dip,.047*dip+.115*lunge)
+    face.rotation=Vector3(-.18+chin+.665*dip+.348*bow+.55*spring+.008*weight*sin(2.*cycle+.67),yaw+1.846*bend,tilt+.009*shoulder_swing)
+    if lock_on>0.: _aim()
+    face.position.z+=.054*smoothstep(.78,1.221,absf(face.rotation.y))
+    var band: Node3D=pieces.CatBandWalk
+    var rest: Transform3D=neutral[band]
+    var neck := chest.lerp(face.position-neutral[face].origin,.55)
+    var bend_neck := Basis(Vector3.RIGHT,.485*dip+.146*lock_on+.165*spring)
+    band.transform=Transform3D(bend_neck*rest.basis,rest.origin+neck)
+    var charm: Node3D=pieces.CatCharmWalk
+    charm.position=band.transform*(rest.affine_inverse()*neutral[charm].origin)
+    charm.rotation=Vector3(-.176+.051*weight*sin(2.*cycle-1.62)-.232*air,.116*sin(t*2.23)+.451*face.rotation.y,-.092+.148*weight*sin(cycle-.924)+.526*spring)
+    var left := _brush_cheek(-1.,chest)
+    var right := _brush_cheek(1.,chest)
+    for mat: ShaderMaterial in lab.posing.CatMaskWalk:
+        mat.set_shader_parameter("cheek_l",left)
+        mat.set_shader_parameter("cheek_r",right)
     for mat: ShaderMaterial in lab.posing.CatRibs:
         mat.set_shader_parameter("chest",chest)
         mat.set_shader_parameter("pelvis",pelvis)
         mat.set_shader_parameter("lumbar",waist)
         mat.set_shader_parameter("saddle",saddle)
         mat.set_shader_parameter("gait",gait)
+        mat.set_shader_parameter("bind_point",legs.bind_point)
+        mat.set_shader_parameter("bone_rotation",legs.rotation)
         mat.set_shader_parameter("tail_base",flag.position)
-        mat.set_shader_parameter("tail_rotation",tail)
-        mat.set_shader_parameter("curl",Vector2(.321*sin(t*2.417-.473)+.321*wag+.065*weight*sin(rear_cycle-.682),.034*sin(t*3.41)))
-    # The neck absorbs most of the stride. Let the chin lead and the
-    # pendant follow the chest, especially in the trot.
-    var neck := chest+Vector3(.008*shoulder_swing,-.108*dip,.028*dip)
-    pieces.CatBandWalk.position=neutral[pieces.CatBandWalk].origin+neck
-    pieces.CatCharmWalk.position=neutral[pieces.CatCharmWalk].origin+neck
-    pieces.CatCharmWalk.rotation=Vector3(-.176+.051*weight*sin(2.*cycle-1.62)-.232*air,.116*sin(t*2.23)+.451*yaw,-.092+.148*weight*sin(cycle-.924)+.526*spring)
-    var head_motion := chest+Vector3(.011*shoulder_swing+.237*bend,-.68*front_lift-.066*weight+.003*weight*sin(2.*cycle+.81),.097*weight+.007*weight*sin(2.*cycle-1.4))
-    face.position=neutral[face].origin+head_motion+Vector3(0.,nod-(.292 if mode==1 else .443)*dip,.047*dip)
-    face.rotation=Vector3(-.18+chin+.665*dip+.348*bow+.55*spring+.008*weight*sin(2.*cycle+.67),yaw+1.846*bend,tilt+.009*shoulder_swing)
+        mat.set_shader_parameter("tail_root",tail_root)
+        mat.set_shader_parameter("tail_mid",tail_mid)
+        mat.set_shader_parameter("tail_tip",tail_tip)
+        mat.set_shader_parameter("throat",rest.origin)
+        mat.set_shader_parameter("neck_turn",bend_neck)
+        mat.set_shader_parameter("neck_shift",neck)
     for j in 2:
         var ear: Node3D = pieces.CatEarRWalk if j else pieces.CatEarLWalk
         ear.rotation.z+=(.23*air+.116*bow+.137*absf(nod))*(1. if j else -1.)
@@ -459,6 +677,29 @@ func _pose(t: float) -> void:
         deck.set_shader_parameter("charlie",place)
         deck.set_shader_parameter("cat_height",rise)
 
+func _tail_arc(phase: float, amplitude: float, angle: float, bend: float) -> Basis:
+    var sweep := amplitude*(sin(phase)+.19*sin(phase*1.76-.43))
+    return Basis(Vector3.RIGHT,angle)*Basis(Vector3.BACK,sweep)*Basis(Vector3.UP,-bend)
+
+func _aim() -> void:
+    var to := rig.to_local(target)-face.position
+    var down := atan2(-to.y,Vector2(to.x,to.z).length())
+    var across := atan2(to.x,to.z)
+    var look := clampf(down*.72-.055,-.31,.56)
+    var turn := clampf(across*.68-.107*signf(heading),-.52,.52)
+    if mode==3: turn-=.172*beat(time,.094,.541,.742,1.246)
+    face.rotation.x=lerpf(face.rotation.x,look,lock_on)
+    face.rotation.y=lerpf(face.rotation.y,turn,lock_on)
+    eyes=eyes.lerp(Vector2(clampf((across-turn)*1.22,-.4,.4),clampf((look-down)*1.34,-.414,.38)),lock_on)
+
+func _brush_cheek(side: float, chest: Vector3) -> Vector3:
+    var tip := face.transform*Vector3(side*.567,-.197,.013)
+    var shoulder := chest+Vector3(0.,1.016,.51)
+    var delta := tip-shoulder
+    var distance := (delta/Vector3(.439,.485,.54)).length()
+    var pressure := 1.-smoothstep(.78,1.29,distance)
+    return face.basis.inverse()*(Vector3(.124*side,.126,.013)*pressure)
+
 func _step(index: int) -> void:
     var front := index<2
     var side := 1. if index%2 else -1.
@@ -475,7 +716,16 @@ func _step(index: int) -> void:
     var travel := (duty*.5-phase+smoothstep(0.,1.,swing))*stride
     var height := (.159 if front else .14)+fast*.065
     var toe := Vector3(side*(.024*carry+.043*air-.038*weight),carry*height*(1.22-.44*swing),travel*weight)
-    if mode==0 and absf(turn_rate)>.001:
+    if mode==0 and not manual:
+        var rest := Vector2(limb.position.x-.038*side,limb.position.z+.057)
+        var mid := steps-phase+duty*.5
+        var print_pos := _print_at(mid,rest)
+        if swing>0.:
+            print_pos=print_pos.lerp(_print_at(mid+1.,rest),smoothstep(0.,1.,swing))
+        var offset := (print_pos-place).rotated(heading)-rest
+        toe.x+=offset.x
+        toe.z=offset.y
+    elif mode==0 and absf(turn_rate)>.001:
         # Locate the footprint at mid-stance on the curved path, then
         # express that fixed point in the moving body frame. Both tracks
         # now follow the same turn center, at different radii.
@@ -490,12 +740,36 @@ func _step(index: int) -> void:
     # At a trot the diagonal partner is on the ground. Open a little
     # space between the tracks as the feet pass, including the transition.
     toe.z+=fore*weight*fast*(.129+.189*(1.-fast))
-    var stretch := (.756 if front else .742)*lunge
-    toe.z+=fore*(stretch+.053*side*air)+(reach.x if front else -reach.y)
-    toe.y+=air*(.313 if front else .183)+.048*side*air*air
-    if not front: heel_roll+=.563*air
-    else: heel_roll-=.242*air
-    if mode==3 and rise>.0: toe.y+=air*(.053 if front else -.016)
+    if mode==2:
+        toe.z+=fore*((1.259 if front else 1.14)*lunge+.118*side*air)+(reach.x if front else -reach.y)
+        toe.y+=air*(.492 if front else .258)+.076*side*air*air
+        toe.y+=lunge*(.017 if front else .051)+spring*(-.69 if front else .535)
+        heel_roll+=(-.242 if front else .563)*air
+    elif mode==3 or leap_active:
+        var u := clampf(leap_age/flight,0.,1.)
+        var lift := fore_lift if front else hind_lift
+        var stagger := energy*side
+        var extension := (1.05 if front else .966)*lunge
+        toe.x+=side*.074*energy*lift+.079*bank
+        toe.z+=fore*(extension+(.038*side+.137*stagger)*air)
+        if front:
+            # Fold the wrists on ascent, then open into a quiet, precise
+            # catch. At speed the second forepaw comes down a beat later.
+            var fold := beat(u,0.,.194,.313,.678)
+            var delay := energy*beat(leap_age,.52*flight,.88*flight,flight,flight+.064) if side>0. else 0.
+            toe.y+=lift*(.405+.09*stagger-.54*spring)+.138*fold+.122*delay
+            toe.z+=.173*beat(u,.45,.72,.816,1.)
+            heel_roll+=.556*fold-.27*lift
+            tuck+=.84*fold
+        else:
+            toe.y+=lift*(.271-.072*stagger+.29*spring)
+            toe.z+=.185*beat(u,.62,.91,1.,1.1)*lift
+            heel_roll+=.745*lift
+        # Carry momentum past contact without sliding the loaded pads.
+        var after := leap_age-flight
+        var coast := .177*energy if mode==3 else leap_vector.length()*lerpf(.041,.124,energy)
+        var brake := .327 if mode==3 else .305+.114*energy
+        toe.z+=coast*smoothstep(.66,1.,u)*pow(1.-clampf(after/brake,0.,1.),2.)
     gait[index*4]=Vector4(toe.x,toe.y,toe.z,heel_roll)
     gait[index*4+1]=Vector4(tuck,carry,phase,duty)
 
@@ -524,46 +798,21 @@ func _clearance() -> void:
         gait[i*4+8]=b
 
 func _limb(index: int, joint: Vector3) -> void:
-    var front := index<2
-    var side := 1. if index%2 else -1.
     var limb: Node3D=pieces[LIMBS[index]]
     var step_pose := gait[index*4]
     var toe := Vector3(step_pose.x,step_pose.y,step_pose.z)
     var data := gait[index*4+1]
     var tuck := data.x
-    var carry := data.y
-    var phase := data.z
-    var duty := data.w
     var paw := rig.to_global(limb.position+toe+Vector3(0,0,.057))
     if mode==0:
         var rim := Vector2(paw.x-2.702,paw.z-2.47).length()
         var grate := maxf(absf(paw.x+3.68)-.757,absf(paw.z-2.407)-.458)
         toe.y+=.043*(1.-smoothstep(.797,.94,rim))+.071*(1.-smoothstep(-.031,.074,grate))
+    legs.solve(index,joint,toe,step_pose.w,tuck,gait)
+    var solved := gait[index*4]
+    paw=rig.to_global(limb.position+Vector3(solved.x,solved.y,solved.z+.057))
     var support := .939 if mode==3 and paw.x>3.064 else .0
     foot_positions[index]=Vector3(paw.x,paw.z,.741*maxf(0.,1.-3.16*absf(paw.y-support)))
-    # The elbow trails the paw while the forearm reaches. On the rear
-    # leg the raised heel and the forward-swinging knee frame the thigh.
-    var top := joint
-    var compression := maxf(.0,toe.y-top.y)
-    var hock := toe.lerp(top,.247 if front else .283)
-    var elbow := toe.lerp(top,.613 if front else .649)
-    var support_load := weight*smoothstep(.03,.225,phase)*(1.-smoothstep(.381,duty,phase))
-    if front:
-        hock.z+=.052*tuck-.068*compression+.029*support_load
-        elbow.z+=-.31*compression+.098*support_load-.017*carry+.247*lunge
-        hock.y+=.047*tuck
-        elbow.y+=.049*tuck-.041*support_load
-    else:
-        hock.z+=.031*support_load-.186*compression+.074*carry+.028*lunge
-        hock.y+=.038*carry
-        elbow.z+=.203*compression+.019*carry-.25*lunge
-        elbow.y+=.071*carry
-    hock.x+=side*.142*compression
-    elbow.x+=side*.11*compression
-    gait[index*4]=Vector4(toe.x,toe.y,toe.z,step_pose.w)
-    gait[index*4+1]=Vector4(hock.x,hock.y,hock.z,limb.position.x)
-    gait[index*4+2]=Vector4(elbow.x,elbow.y,elbow.z,limb.position.z)
-    gait[index*4+3]=Vector4(top.x,top.y,top.z,0.)
 
 func _milk_props(t: float) -> void:
     var ripple := fposmod((t-2.767)*2.546,1.)
@@ -572,15 +821,17 @@ func _milk_props(t: float) -> void:
     pieces.CreamDrops.global_transform=face.global_transform
     pieces.CreamDrops.visible= t>4.378 and t<5.398
 
-func _butterfly(t: float) -> void:
+func _flutter(t: float) -> Vector3:
     var retreat := smoothstep(3.407,4.528,t)
+    var p := Vector3(1.296+.189*sin(t*3.232),.321+.127*sin(5.03*t),3.661+.117*cos(t*3.56))
+    return p+Vector3(1.054,1.401,.378)*retreat+Vector3(.365,.004,.19)*sin(PI*retreat)
+
+func _butterfly(t: float) -> void:
     var through := smoothstep(4.532,5.615,t)
     var hover := beat(t,5.182,5.763,6.207,6.536)
     var leave := smoothstep(6.237,7.244,t)
     var nose := face.to_global(Vector3(.082,-.098,.566))
-    var p := Vector3(1.296+.189*sin(t*3.232),.321+.127*sin(5.03*t),3.661+.117*cos(t*3.56))
-    p+=Vector3(1.054*retreat,1.401*retreat,.378*retreat)+Vector3(.365,.004,.19)*sin(PI*retreat)
-    p=p.lerp(nose,through)
+    var p := _flutter(t).lerp(nose,through)
     p+=Vector3(.318,.345,-.074)*sin(PI*through)
     bug.position=p+Vector3(-1.834,1.516,.126)*leave
     bug.scale=Vector3.ONE*(1.334-.542*hover)

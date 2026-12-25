@@ -15,7 +15,14 @@ uniform vec3 pelvis;
 uniform vec3 lumbar;
 uniform vec4 saddle; // shoulder roll, hip roll, shoulder slide, hip slide
 uniform vec3 tail_base;
-uniform mat3 tail_rotation;
+uniform mat3 tail_root;
+uniform mat3 tail_mid;
+uniform mat3 tail_tip;
+uniform vec3 throat;
+uniform vec3 neck_shift;
+uniform mat3 neck_turn;
+uniform vec3 cheek_l;
+uniform vec3 cheek_r;
 
 vec3 spine_offset(vec3 p) {
     float u = smoothstep(-.61,.55,p.z);
@@ -28,36 +35,23 @@ vec3 spine_offset(vec3 p) {
     return move;
 }
 
-vec3 hermite(vec3 a,vec3 b,vec3 da,vec3 db,float t) {
-    return mix(a,b,t*t*(3.-2.*t))+t*(1.-t)*((1.-t)*da-t*db);
-}
+// Each segment is a rotation about a measured joint. Blend the rotations
+// around their shared pivot so the inside of a bent wrist keeps its width.
+uniform vec3 bind_point[16];
+uniform vec4 bone_rotation[16];
 
 vec3 leg_offset(vec3 p) {
-    bool hind = p.z<0.;
-    int k = (hind ? 8 : 0)+(p.x>0. ? 4 : 0);
-    vec3 toe = gait[k].xyz;
-    vec3 ankle = gait[k+1].xyz;
-    vec3 hinge = gait[k+2].xyz;
-    vec3 scapula = gait[k+3].xyz;
-    float h = p.y;
-    float low = hind ? .447 : .311;
-    float high = hind ? .755 : .682;
-    float top = hind ? 1.077 : 1.038;
-    vec3 lower_slope = (hinge-toe)/(high-.147);
-    vec3 upper_slope = (scapula-ankle)/(top-low);
-    if (h<low) {
-        float a = gait[k].w*(1.-smoothstep(.122,.305,h));
-        mat2 r = mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
-        vec2 foot = p.yz-vec2(.122,gait[k+2].w+.051);
-        float d = low-.147;
-        return vec3(0.,r*foot-foot)+hermite(toe,ankle,vec3(0.),d*lower_slope,clamp((h-.147)/d,0.,1.));
-    }
-    if (h<high) {
-        float d=high-low;
-        return hermite(ankle,hinge,d*lower_slope,d*upper_slope,(h-low)/d);
-    }
-    float d=top-high;
-    return hermite(hinge,scapula,d*upper_slope,vec3(0.),clamp((h-high)/d,0.,1.));
+    int k = (p.z<0. ? 8 : 0)+(p.x>0. ? 4 : 0);
+    float wrist_y = bind_point[k+1].y;
+    int j = p.y < .21 ? k : (p.y < wrist_y+.09 ? k+1 : k+2);
+    float span = j==k ? .085 : (j==k+1 ? .084 : .135);
+    float pivot = bind_point[j].y;
+    float f = smoothstep(j==k ? pivot : pivot-span,pivot+span,p.y);
+    vec4 a = bone_rotation[j];
+    vec4 b = bone_rotation[j+1];
+    vec4 q = normalize(mix(a,dot(a,b)<0. ? -b : b,f));
+    vec3 v = p-bind_point[j];
+    return gait[j].xyz + 2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);
 }
 
 vec3 coat(vec3 p) {
@@ -65,18 +59,33 @@ vec3 coat(vec3 p) {
     if (p.y<1.09) {
         // Feather through the underarms and the groin. The pads and lower
         // leg follow one chain, while the sternum stays with the rib cage.
-        float mask = smoothstep(.012,.225,abs(p.x))*smoothstep(.035,.441,abs(p.z));
-        float w = (1.-smoothstep(.363,1.09,p.y))*mix(1.,mask,smoothstep(.337,.549,p.y));
+        float mask = smoothstep(.014,.16,abs(p.x))*smoothstep(.07,.36,abs(p.z));
+        float w = (1.-smoothstep(.55,1.08,p.y))*mix(1.,mask,smoothstep(.37,.565,p.y));
         move = mix(move,leg_offset(p),w);
+    }
+    if (p.z>.15 && p.y>.55) {
+        // Carry the skin under the strap with the neck. Fade the bend
+        // back across the withers, leaving the foot chains independent.
+        vec3 q = p-throat;
+        vec3 axis = vec3(0.,.651,.759);
+        float along = dot(q,axis);
+        float follow = smoothstep(-.35,-.016,along);
+        vec3 radial = q-axis*along;
+        float radius = length(radial*vec3(1.,.94,.94));
+        q -= radial*smoothstep(.0,.1,.1-abs(along))*max(0.,radius-.303)/max(radius,.001);
+        move = mix(move,neck_shift+neck_turn*q+throat-p,follow);
     }
     vec3 tail = p-tail_base;
     if (tail.z<-.017) {
-        float u = smoothstep(.05,1.35,tail.y);
-        float angle = curl.x*u;
-        vec3 q = tail;
-        q.xz = mat2(vec2(cos(angle),sin(angle)),vec2(-sin(angle),cos(angle)))*tail.xz;
-        q.y += curl.y*u;
-        move = mix(move,pelvis+tail_rotation*q-tail,smoothstep(.017,.274,-tail.z));
+        // Blend three successive arcs about points on the rest centerline.
+        vec3 a = vec3(.017,.319,-.451);
+        vec3 b = vec3(.058,.957,-.553);
+        vec3 root = tail_root*tail;
+        vec3 mid = tail_root*a+tail_mid*(tail-a);
+        vec3 tip = tail_root*a+tail_mid*(b-a)+tail_tip*(tail-b);
+        vec3 q = mix(root,mid,smoothstep(.018,.649,tail.y));
+        q = mix(q,tip,smoothstep(.625,1.304,tail.y));
+        move = mix(move,pelvis+q-tail,smoothstep(.017,.274,-tail.z));
     }
     return p+move;
 }
@@ -87,6 +96,15 @@ vec3 align_axis(vec3 p, vec3 a, vec3 b) {
 }
 
 void gesture(inout vec3 p, inout vec3 normal) {
+    if (motion==5) {
+        // Brush the ends up and out, keeping each cheek anchored at its root.
+        vec3 deflection = (p.x<0. ? cheek_l : cheek_r)*(1.-smoothstep(-.085,.067,p.y));
+        float t = clamp((abs(p.x)-.412)/.188,0.,1.);
+        float slope = sign(p.x)*6.*t*(1.-t)/.188;
+        normal.x -= slope*dot(normal,deflection)/max(.25,1.+slope*deflection.x);
+        normal = normalize(normal);
+        p += deflection*t*t*(3.-2.*t);
+    }
     if (motion==7) {
         // Rebuild the deformed normal on the tangent plane so cel bands and
         // the ink hull track the rolling shoulder instead of the bind pose.

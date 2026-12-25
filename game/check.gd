@@ -100,6 +100,135 @@ func check_stride(r) -> void:
     check(clear and centered,"Room for the paw pads through turns and changes of gait")
     r.turn_rate=0.
 
+func check_patrol(r) -> void:
+    r.choose(0)
+    var prints := {}
+    var last := {}
+    var max_drift := 0.
+    var max_speed := 0.
+    var gap := INF
+    # Sample faster than the reel to catch a jump on the first or last
+    # frame of support. The third component of a print is shadow strength.
+    for frame in 1202:
+        r.sample(frame/120.,0.)
+        for i in 4:
+            var foot: Vector3=r.foot_positions[i]
+            var pos := Vector2(foot.x,foot.y)
+            var phase := fposmod(r.steps+.5*(i%2)+(r.REAR_LEAD if i>=2 else 0.),1.)
+            if phase>.546: prints.erase(i)
+            elif not prints.has(i): prints[i]=pos
+            else: max_drift=maxf(max_drift,pos.distance_to(prints[i]))
+            if last.has(i): max_speed=maxf(max_speed,120.*pos.distance_to(last[i]))
+            last[i]=pos
+            for j in i: gap=minf(gap,pos.distance_to(last[j]))
+    check(max_drift<.001,"All four paws hold their prints through both patrol turns")
+    check(max_speed<8. and gap>.29,"Paws clear each other without snapping into stance")
+
+func check_performances(r) -> void:
+    var coat: ShaderMaterial=lab.posing.CatRibs[0]
+    r.choose(1)
+    r.sample(1.25,0.)
+    check(r.face.rotation.x>.26 and r.eyes.y<-.2,"Look down at the milk during the approach")
+    r.sample(3.25,0.)
+    var tail: Basis=coat.get_shader_parameter("tail_tip")
+    var hips: Vector3=coat.get_shader_parameter("pelvis")
+    r.sample(3.69,0.)
+    var swing: Basis=coat.get_shader_parameter("tail_tip")
+    check(hips.y<-.21 and tail.y.distance_to(swing.y)>.25,"Settle and wag while drinking")
+    r.sample(5.583,0.)
+    check(r.lick>.2 and r.wink>.97,"Last lick during the contented blink")
+    r.choose(2)
+    r.sample(.125,0.)
+    var early: float=r.opening
+    check(r.face.position.y<1.14 and r.face.rotation.x>0. and r.eyes.y<0.,"Stalk low from the first step")
+    r.sample(1.917,0.)
+    check(r.opening>early+.29 and r.pupils>1.3 and r.curl>.9,"Eyes widen and tail drops before the windup")
+    r.sample(3.08,0.)
+    var loaded: Vector3=coat.get_shader_parameter("pelvis")
+    r.sample(3.5,0.)
+    check(loaded.y<-.43 and r.gait[0].z-r.gait[8].z>2.,"Compress, then reach forward in flight")
+    r.sample(7.083,0.)
+    var brush: Vector3=lab.posing.CatMaskWalk[0].get_shader_parameter("cheek_l")
+    check(brush.length()>.04 and brush==lab.posing.CatMaskWalk[1].get_shader_parameter("cheek_l"),"Cheek brushes the shoulder in both passes")
+    r.choose(3)
+    r.sample(2.375,0.)
+    check(r.face.rotation.x>.4 and r.eyes.y<-.3,"Follow the fish on the descent")
+    r.sample(4.,0.)
+    var throat: Vector3=coat.get_shader_parameter("throat")
+    var shift: Vector3=coat.get_shader_parameter("neck_shift")
+    check((throat+shift).is_equal_approx(r.pieces.CatBandWalk.position),"Coat follows the collar through the bite")
+    r.sample(6.208,0.)
+    check(r.wink>.95 and r.held==1.,"Keep the slow blink after the catch")
+    r.choose(0)
+
+func check_leaps(r) -> void:
+    var previous_range := 0.
+    var previous_height := 0.
+    var start := Vector2(-2.,2.82)
+    var worst := 0.
+    var min_angle := PI
+    var rotations_ok := true
+    var contacts_ok := true
+    for shot in [0,1,2,3]:
+        for pace in [r.WALK_SPEED,2.49,r.RUN_SPEED]:
+            if shot in [1,2] and pace!=r.WALK_SPEED: continue
+            r.choose(shot,pace)
+            var peak := 0.
+            var twist := 0.
+            if shot==0:
+                r.manual=true
+                r.place=start
+                r.heading=PI*.5
+                r.speed=pace
+                r.fast=r.energy
+                r.weight=1.
+                r.steps=.42
+                r.sample(0.,0.)
+                main_key(KEY_J)
+                check(r.leap_active and not r.leap(),"Jump commits once at speed %.2f"%pace)
+            var last := PackedVector4Array()
+            for frame in (181 if shot==0 else 884):
+                r.sample(frame/120.,0.)
+                peak=maxf(peak,r.rise)
+                twist=maxf(twist,absf(r.bank))
+                var joints: PackedVector3Array=r.legs.pose
+                var turns: PackedVector4Array=r.legs.rotation
+                for i in 16:
+                    if i%4!=0:
+                        var measured := joints[i].distance_to(joints[i-1])
+                        worst=maxf(worst,absf(measured-r.legs.length[i]))
+                    if i%4 in [1,2]:
+                        min_angle=minf(min_angle,(joints[i-1]-joints[i]).angle_to(joints[i+1]-joints[i]))
+                    if i%4==0:
+                        contacts_ok=contacts_ok and joints[i].y+r.rise>=.119
+                    rotations_ok=rotations_ok and turns[i].is_normalized() and joints[i].is_finite()
+                    if frame>0: rotations_ok=rotations_ok and absf(turns[i].dot(last[i]))>.988
+                last=turns.duplicate()
+            if shot==0:
+                var distance := start.distance_to(r.place)
+                check(distance>previous_range and peak>previous_height and not r.leap_active and r.rise==0.,"Increasing range and height with grounded recovery")
+                previous_range=distance
+                previous_height=peak
+            if shot==3:
+                check(r.place.is_equal_approx(r.DOCK) and r.held==1.,"Same counter landing and catch at %.2f"%pace)
+            if shot in [0,3]:
+                check(twist<.01 if pace==r.WALK_SPEED else twist>.22,"Shoulder counter-rotation follows approach speed")
+    check(worst<.00001 and min_angle>deg_to_rad(31.),"Fixed bone lengths and clearance at maximum flexion")
+    check(rotations_ok and contacts_ok,"Continuous bone rotations and pads above the paving")
+    check(lab.posing.CatRibs[0].get_shader_parameter("bone_rotation")==lab.posing.CatRibs[1].get_shader_parameter("bone_rotation"),"Same bone rotations in ink and paint")
+    r.choose(0)
+    r.manual=true
+    r.place=Vector2(5.1,2.82)
+    r.heading=PI*.5
+    check(not r.leap(),"Block an unsafe landing at the alley edge")
+    r.place=start
+    r.speed=r.RUN_SPEED
+    main_key(KEY_7)
+    check(r.mode==3 and r.energy>.99,"Carry player approach speed into Fresh fish")
+    tap(lab.monitor.row+Vector2(647,26))
+    check(r.mode==3 and r.energy==0.,"Replay Fresh fish with a walking approach")
+    r.choose(0)
+
 func run() -> void:
     lab=load("res://alley.tscn").instantiate()
     root.add_child(lab)
@@ -209,6 +338,9 @@ func run() -> void:
     for j in 60: r._travel(1./60.)
     check(r.speed==0. and r.weight<.001,"Return to standing")
     check_stride(r)
+    check_patrol(r)
+    check_performances(r)
+    check_leaps(r)
     var original: float=lab.looks[0].evening
     tap(row+Vector2(158,0))
     lab.frozen=true

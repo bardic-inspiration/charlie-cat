@@ -56,7 +56,7 @@ var frame := 0
 var monitor: Control
 var gag := -1.
 var puffs: Node2D
-const BENDS = {"CatReach":1,"CatTail":2,"CatSwitch":3,"CatKnead":4,"CatRibs":7}
+const BENDS = {"CatReach":1,"CatTail":2,"CatSwitch":3,"CatKnead":4,"CatMaskWalk":5,"CatRibs":7}
 var posing := {}
 var rounds
 var touring := false
@@ -270,6 +270,12 @@ func _process(delta: float) -> void:
     puffs.target=rounds.goal
     puffs.mode=rounds.mode
     puffs.story_time=rounds.time
+    puffs.leaping=rounds.leap_active or rounds.mode==3
+    puffs.takeoff=rounds.release_point
+    puffs.landing=rounds.contact_point
+    puffs.leap_age=rounds.leap_age
+    puffs.flight=rounds.flight
+    puffs.energy=rounds.energy
     puffs.pose(camera,phase,gag,maxf(0.,looks[active].evening))
     for p: ShaderMaterial in paints.values():
         p.set_shader_parameter("phase",phase)
@@ -581,7 +587,9 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_LEFT: _apply_look(active-1)
             KEY_RIGHT: _apply_look(active+1)
             KEY_C: change_angle()
-            KEY_4,KEY_5,KEY_6,KEY_7: rounds.choose(event.keycode-KEY_4)
+            KEY_4,KEY_5,KEY_6: rounds.choose(event.keycode-KEY_4)
+            KEY_7: rounds.choose(3,rounds.RUN_SPEED if event.shift_pressed else (rounds.WALK_SPEED if rounds.mode==3 else -1.))
+            KEY_J: rounds.leap()
             KEY_W,KEY_A,KEY_D:
                 if rounds.mode!=0: rounds.choose(0)
                 frozen=false
