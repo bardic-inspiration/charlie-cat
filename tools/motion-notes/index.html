@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; media-src 'self' file: blob:; style-src 'self' file: 'unsafe-inline'; connect-src 'none'; object-src 'none'">
+  <title>Motion Notes · Charlie Cat</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="review.js"></script>
+  <script defer src="desk.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg class="cat" viewBox="0 0 42 42" aria-hidden="true">
+      <path fill="currentColor" d="M5 23Q3 13 6 4Q12 6 17 11Q21 10 25 11Q30 6 36 4Q39 12 37 23C40 43 2 43 5 23"/>
+      <path stroke="#191923" stroke-width="3" stroke-linecap="round" d="M13 21v3m16-3v3M20 26h2"/>
+      <path stroke="currentColor" stroke-width="2" d="m1 24 8 2m-8 5 9-2m31-5-8 2m8 5-9-2"/>
+    </svg>
+    Motion Notes <span>Charlie Cat</span>
+  </div>
+  <div class="actions">
+    <small id="status" role="status">Local review</small>
+    <button id="help" title="Keyboard shortcuts and help" data-icon="keys"></button>
+    <button id="import" data-icon="open">Import</button>
+    <input type="file" hidden id="jsonFile" accept=".json,application/json">
+    <button id="export" class="outline" data-icon="download">Export JSON</button>
+    <button id="copy" class="primary" data-icon="copy">Copy prompt</button>
+  </div>
+</header>
+<main>
+  <section class="player" aria-label="Animation viewer">
+    <div class="toolbar">
+      <select id="reel" aria-label="Choose reel"></select>
+      <button id="openClip" title="Open local video" data-icon="plus"></button>
+      <input type="file" hidden id="videoFile" accept="video/*">
+      <span id="fps" class="mono"></span>
+      <div class="tools" aria-label="Drawing tools">
+        <button data-tool="cursor" data-icon="cursor" title="Select / play (V)" aria-pressed="true"></button>
+        <button data-tool="arrow" data-icon="arrow" title="Draw an arrow (A)"></button>
+        <button data-tool="ellipse" data-icon="ellipse" title="Circle a detail (C)"></button>
+        <button data-tool="pen" data-icon="pen" title="Sketch a path (D)"></button>
+        <button id="undo" data-icon="undo" title="Undo last mark (Ctrl+Z)"></button>
+        <button id="visibility" data-icon="eye" title="Hide drawings (H)"></button>
+      </div>
+    </div>
+    <div id="stage">
+      <div id="picture">
+        <video id="video" muted playsinline preload="auto"></video>
+        <canvas id="drawing" aria-label="Draw on the paused frame"></canvas>
+      </div>
+      <div id="offline" hidden><p id="reason"></p><button id="relink" class="outline">Choose clip</button></div>
+    </div>
+    <div class="controls">
+      <div class="transport">
+        <button id="prev" title="Previous frame (←)" data-icon="prev"></button>
+        <button id="play" title="Play / pause (Space)" data-icon="play"></button>
+        <button id="next" title="Next frame (→)" data-icon="next"></button>
+        <div class="counter mono">
+          <label>F<input id="frame" type="number" min="0" aria-label="Go to frame"></label>
+          <span id="total"></span>
+        </div>
+        <span id="time" class="mono"></span>
+        <div class="spacer"></div>
+        <button id="loop" data-icon="loop" title="Loop selection or current shot (L)" aria-pressed="false">Loop</button>
+        <select id="speed" title="Playback speed" aria-label="Playback speed">
+          <option value=".25">0.25×</option><option value=".5">0.5×</option>
+          <option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option>
+        </select>
+      </div>
+      <div id="track">
+        <canvas id="strip" width="1920" height="96" aria-hidden="true"></canvas>
+        <div id="range" hidden></div>
+        <input type="range" id="scrub" aria-label="Scrub reel" step="1" min="0" value="0">
+        <div id="head"></div>
+        <div id="pins"></div>
+      </div>
+      <div id="chapters"></div>
+      <div class="timing">
+        <span id="shot" class="mono"></span>
+        <div class="spacer"></div>
+        <button id="markIn" title="Start range here (I)" data-icon="in">Set in</button>
+        <button id="markOut" title="End range here (O)" data-icon="out">Set out</button>
+        <button id="clearRange" title="Clear selection" data-icon="x"></button>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <div class="block">
+      <label class="heading" for="direction">Overall direction</label>
+      <textarea id="direction" rows="2" placeholder="What should this pass feel like?"></textarea>
+    </div>
+    <form id="composer" class="block">
+      <div class="row">
+        <h2 id="noteTitle">New note</h2>
+        <button type="button" id="anchor" class="mono" title="Jump to note"></button>
+      </div>
+      <div id="intents" class="row" role="group" aria-label="Note intent"></div>
+      <input id="target" type="text" list="targets" placeholder="Focus  ·  e.g. front paws" aria-label="Body part or focus">
+      <datalist id="targets">
+        <option>Whole body</option><option>Front paws</option><option>Hind paws</option>
+        <option>Head</option><option>Eyes</option><option>Ears</option><option>Tail</option>
+        <option>Spine</option><option>Timing</option><option>Camera</option><option>Props</option>
+      </datalist>
+      <textarea id="text" rows="3" aria-label="Frame note" placeholder="Describe the change or draw on the frame…"></textarea>
+      <div class="row">
+        <button type="button" id="cancel" hidden>Cancel</button>
+        <button id="save" type="submit" data-icon="plus" title="Add note (Ctrl+Enter)">Add note</button>
+      </div>
+    </form>
+    <section class="log block">
+      <div class="row">
+        <h2>Review notes <span id="count">0</span></h2>
+        <button id="reset" title="Start a new review" data-icon="new">New review</button>
+      </div>
+      <div id="list"></div>
+      <div id="empty"><span data-icon="note"></span><strong>No notes yet</strong>
+        Pause on a pose or set a range.<br>Draw on the frame or write a note.</div>
+    </section>
+  </aside>
+</main>
+<dialog id="helpDialog">
+  <div class="row"><h2>Reviewing a pass</h2><button data-close data-icon="x" title="Close"></button></div>
+  <p>Pause on a frame. Type a note or draw to pin it. For a range, set the first frame with <b>I</b>, move within the shot and press <b>O</b>. Drawings belong to the individual frame where you made them.</p>
+  <dl>
+    <dt>Space · ← →</dt><dd>Play or pause · Step a frame</dd>
+    <dt>Shift + ← →</dt><dd>Step ten frames</dd>
+    <dt>I · O · L</dt><dd>Set in · Set out · Loop range or shot</dd>
+    <dt>V · A · C · D</dt><dd>Pointer · Arrow · Circle · Pen</dd>
+    <dt>Ctrl + Z · H</dt><dd>Undo a mark · Hide or show marks</dd>
+    <dt>N · Ctrl + Enter</dt><dd>Write a note · Save note</dd>
+  </dl>
+  <p>Click a saved note to revisit or edit it. The counter starts at zero. The clock below the timeline shows the time used by Godot.</p>
+  <p><b>Copy prompt</b> puts the review JSON on your clipboard. Paste it after your request. <b>Export JSON</b> saves the same data for sharing or re-import. Attach any local clips separately.</p>
+</dialog>
+<dialog id="copyDialog">
+  <div class="row"><h2>Copy prompt supplement</h2><button data-close data-icon="x" title="Close"></button></div>
+  <p>Clipboard access unavailable. Copy the selected JSON with Ctrl+C.</p>
+  <textarea id="fallback" readonly rows="12" aria-label="Review JSON"></textarea>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>
