@@ -229,6 +229,26 @@ func check_leaps(r) -> void:
     check(r.mode==3 and r.energy==0.,"Replay Fresh fish with a walking approach")
     r.choose(0)
 
+## How dark the contact map is over a patch of ground, read where the pavement shader reads it.
+func shadow_over(map: Image, patch: Rect2) -> float:
+    var total := 0.
+    for i in 81:
+        var p := patch.position+patch.size*Vector2(i%9+.5,i/9+.5)/9.
+        total+=map.get_pixelv(Vector2i((p*.05+Vector2(.5,.5))*Vector2(map.get_size()))).r
+    return total/81.
+
+## The map is easy to save upside down, which puts every shadow across the alley from its prop.
+func check_contacts() -> void:
+    var map: Image=lab.CONTACTS.get_image()
+    for prop in [["GreenBox","dumpster"],["BoxOne","pizza boxes"],["Oranges","crate of oranges"],["Salvage","crate by the fence"]]:
+        var node: MeshInstance3D=lab.block.find_child(prop[0],true,false)
+        var box: AABB=node.global_transform*node.get_aabb()
+        var under := Rect2(box.position.x,box.position.z,box.size.x,box.size.z)
+        var across := Rect2(under.position.x,-under.end.y,under.size.x,under.size.y)
+        var here := shadow_over(map,under)
+        var there := shadow_over(map,across)
+        check(here>.4 and there<.2,"Contact shadow under the %s: %.2f, and %.2f across the alley"%[prop[1],here,there])
+
 func run() -> void:
     lab=load("res://alley.tscn").instantiate()
     root.add_child(lab)
@@ -236,6 +256,8 @@ func run() -> void:
     var strip: Vector2 = lab.monitor.left+Vector2(0,28)
     var panel: Vector2 = lab.monitor.top
     check(lab.canvas.size.x > 100,"Viewport")
+    check(lab.canvas.size==root.size,"Canvas %s matches the window %s"%[lab.canvas.size,root.size])
+    check_contacts()
     check(lab.cat.visible and not lab.loaf.visible and not lab.nap.visible,"One Charlie")
     tap(strip+Vector2(218,0))
     check(lab.active==1,"Next look")

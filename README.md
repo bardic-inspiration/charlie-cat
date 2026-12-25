@@ -131,7 +131,7 @@ To refresh the review materials independently, run the following commands with t
 
 ### Rebuilding the stride comparison
 
-For the previous walk, copy [stride_study.gd](game/stride_study.gd) into the `game` folder in a separate checkout of `dd24f2c`. Import that project and run the Godot capture command below from that checkout with `--before` appended. Copy its `studies/.frames/Before` folder into this checkout’s `studies/.frames/`. Then run these commands here to capture the revised gait and assemble both halves. Each half contains 696 frames at 48 fps. The walk plays at real speed, the turn at 67.5%, the trot at 57.5% and the butterfly pounce at 70.9%.
+For the previous walk, copy [stride_study.gd](game/stride_study.gd) into the `game` folder in a separate checkout of `dd24f2c`. Copy [Footprints.png](game/models/Footprints.png) into its `game/models` folder as well, and have `_resize()` in its `alley.gd` read `get_window().size` as it does here, so the two halves differ only in gait. Import that project and run the Godot capture command below from that checkout with `--before` appended. Copy its `studies/.frames/Before` folder into this checkout’s `studies/.frames/`. Then run these commands here to capture the revised gait and assemble both halves. Each half contains 696 frames at 48 fps. The walk plays at real speed, the turn at 67.5%, the trot at 57.5% and the butterfly pounce at 70.9%.
 
 ```powershell
 & $godot --path game --resolution 768x544 --script res://stride_study.gd -- --check
