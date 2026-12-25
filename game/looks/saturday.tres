@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://look.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Saturday cel"
+ink = 0.91
+brush = 0.68
+steps = 1
+shade = 0.86
+evening = 0
+tape = 0.57
+wash = 0
