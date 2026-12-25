@@ -1,5 +1,5 @@
 """Generate wraparound paper tooth and dry-brush masks plus a ground contact map.
-Run via export_scene.py with Blender's bundled numpy.
+Run via export_scene.py or places.py with Blender's bundled numpy.
 """
 def data_texture(name, arr):
     h,w=arr.shape[:2]
@@ -29,12 +29,14 @@ def paper():
     brush=layer(32,2.47,.294)*.42+layer(8,1.03,-.65)*.24+layer(5,18,-.25)*.31+layer(2,2)*.3
     dabs=layer(7.6,5.6,.35)*.61+layer(3.63,2.95,-.23)*.31+layer(20,19)*.48
     data_texture('Paper',np.stack([.5+.179*(co+rb*.46+gr*.34),.5+.255*brush,.5+.226*dabs],axis=-1)[::-1])
-def contact():
+FLAT=('Pavement','Runoff','Grate','SummerChalk','CityWorks','Jackpot','Tin','Lid')
+def contact(skip=lambda o: o.name in FLAT or o.name.startswith('Cat')):
     # Project nearby geometry onto the street and blur according to clearance.
+    # Rows run from the camera's side of the set to the back wall.
     n=768
     zmin=np.full((n,n),2.,dtype='f')
     for o in scene.objects:
-        if o.type!='MESH' or o.name in ('Pavement','Runoff','Grate','SummerChalk','CityWorks','Jackpot','Tin','Lid') or o.name.startswith('Cat'): continue
+        if o.type!='MESH' or skip(o): continue
         points=np.array([tuple(o.matrix_world@v.co) for v in o.data.vertices])
         if points[:,2].min()>.91: continue
         points[:,:2]=(points[:,:2]/20.+.5)*n
@@ -58,11 +60,8 @@ def contact():
     ao=np.zeros((n,n))
     for zz,s,k in [(.11,2.5,.5),(.4,6,.37),(.91,13,.44)]:
         ao+=np.fft.ifft2(np.fft.fft2((zmin<zz)*1.)*np.exp(-19.74*s*s*dist)).real*k
-    data_texture('Footprints',ao[::-1,:,None])
+    return ao[:,:,None]
 @functools.lru_cache(None)
 def coords(n):
     i,j=np.triu_indices(n+1)
     return i[:,None]/n,(n-j[:,None])/n
-paper()
-contact()
-

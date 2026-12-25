@@ -5,6 +5,8 @@ exec(compile(model.read_bytes(),str(model),"exec"))
 finish()
 bpy.context.view_layer.update()
 exec(model.with_name('paper.py').read_bytes())
+paper()
+data_texture('Footprints',contact()[::-1])
 for o in [*collection.objects, bpy.data.objects['CatTongue']]:
     o.hide_set(True)
     o.hide_render=True

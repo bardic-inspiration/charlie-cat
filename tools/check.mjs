@@ -32,6 +32,10 @@ function run(command, args) {
   });
 }
 
+/** Runs one of the game's check scripts in a window. */
+const game = (script, ...options) =>
+  godot(['--path', 'game', ...options, '--script', `res://${script}`, '--', '--check'], /^Checks failed 0\s*$/m);
+
 /** Godot can exit with 0 after a script error, so its output has to pass too. */
 async function godot(args, proof) {
   const { code, output } = await run(engine(), args);
@@ -39,16 +43,19 @@ async function godot(args, proof) {
   return { ok: code === 0 && clean && (!proof || proof.test(output)), output };
 }
 
+const imported = godot(['--headless', '--path', 'game', '--import']);
+const afterImport = (check) => async () => {
+  const result = await imported;
+  return result.ok ? check() : result;
+};
+
 const checks = [
   ['Motion Notes', async () => {
     const { code, output } = await run(process.execPath, ['--test', 'tools/motion-notes/review.test.js']);
     return { ok: code === 0, output };
   }],
-  ['Alley', async () => {
-    const imported = await godot(['--headless', '--path', 'game', '--import']);
-    if (!imported.ok) return imported;
-    return godot(['--path', 'game', '--resolution', '844x390', '--script', 'res://check.gd', '--', '--check'], /^Checks failed 0\s*$/m);
-  }],
+  ['Alley', afterImport(() => game('check.gd', '--resolution', '844x390'))],
+  ['Places', afterImport(() => game('check_places.gd', '--resolution', '844x390'))],
 ];
 
 const results = await Promise.all(checks.map(async ([name, check]) => ({ name, ...(await check()) })));
