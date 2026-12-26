@@ -5,9 +5,6 @@ exec(compile(model.read_bytes(),str(model),"exec"))
 finish()
 bpy.context.view_layer.update()
 exec(model.with_name('paper.py').read_bytes())
-for o in [*collection.objects, bpy.data.objects['CatTongue']]:
-    o.hide_set(True)
-    o.hide_render=True
 scene.render.resolution_x,scene.render.resolution_y=1600,900
 scene.render.resolution_percentage=100
 col("11   Layout   /   afternoon")

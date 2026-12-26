@@ -1,6 +1,7 @@
 extends SceneTree
 ## Matched camera, root path and pace on both sides of the gait study.
-## Capture the old actor with --before on the baseline checkout.
+## The left half comes from the copy of this script in the older checkout,
+## run there with --before. See the README.
 var lab
 var badge: Label
 
@@ -8,9 +9,8 @@ func _initialize() -> void:
     run.call_deferred()
 
 func run() -> void:
-    var before := "--before" in OS.get_cmdline_user_args()
     var proof := "--proof" in OS.get_cmdline_user_args()
-    var version := "Before" if before else "After"
+    var version := "After"
     var folder := ProjectSettings.globalize_path("res://../studies/.frames/"+version+"/")
     DirAccess.make_dir_recursive_absolute(folder)
     lab=load("res://alley.tscn").instantiate()
@@ -21,7 +21,7 @@ func run() -> void:
     lab.capture=true
     badge=Label.new()
     badge.position=Vector2(39,30)
-    badge.add_theme_color_override("font_color",Color("fff0cb") if before else Color("ffd269"))
+    badge.add_theme_color_override("font_color",Color("ffd269"))
     badge.add_theme_font_size_override("font_size",27)
     var swatch := StyleBoxFlat.new()
     swatch.bg_color=Color("251e34ee")
@@ -36,30 +36,23 @@ func run() -> void:
     var index := 0
     for shot in 4:
         r.choose(2 if shot==3 else 0)
-        r.manual=true
-        badge.text=("PREVIOUS" if before else "REVISED")+"    /    "+["WALK","TURN","TROT","POUNCE"][shot]
+        badge.text="REVISED    /    "+["WALK","TURN","TROT","POUNCE"][shot]
         var count: int=[192,168,168,168][shot]
         for i in range(-5,count):
             if proof and i>=0 and i%16!=0: continue
             var t := maxf(0.,i)/48.
-            var start := Vector2(-2.81,2.227)
             var rate: float=[1.,.675,.575,.709][shot]
-            var velocity := 3.47 if shot==2 else 1.516
-            var dist := t*rate*velocity
-            var stride: float=r.TROT_STRIDE
+            var velocity: float=r.RUN_SPEED if shot==2 else r.WALK_SPEED
             if shot!=3:
-                r.place=start+Vector2(dist,0.)
-                r.heading=PI*.5
+                # A path in strides, so every print follows from where he walks.
+                r.manual=false
                 r.fast=1. if shot==2 else .0
-                r.speed=velocity
-                r.turn_rate=0.
-                r.weight=1.
-                r.steps=.024+dist/(stride if shot==2 else r.WALK_STRIDE)
-                if shot==1:
-                    var a := 1.194-dist/1.547
-                    r.place=Vector2(-.413,2.744)+Vector2(-sin(a),cos(a))*1.547
-                    r.heading=PI*.5-a
-                    r.turn_rate=velocity/1.547
+                var stride: float=r.TROT_STRIDE if shot==2 else r.WALK_STRIDE
+                r.cadence=velocity/stride
+                r.course=(func(step: float) -> Vector3:
+                    var a: float=1.194-step*stride/1.547
+                    return Vector3(-.413-sin(a)*1.547,2.744+cos(a)*1.547,PI*.5-a)) if shot==1 else (func(step: float) -> Vector3:
+                    return Vector3(-2.81+step*stride,2.227,PI*.5))
             r.time=t*rate if shot!=3 else 2.612+t*.709
             lab.phase=r.time
             lab._process(0.)

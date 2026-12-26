@@ -1,275 +1,569 @@
-"""Sculpt and pivots for Charlie. Loaded by build_alley.py in the mesh builder context."""
-fur='29283f'
-blue='383751'
-inkblack='161326'
-satin='464362'
-twilight='33324d'
-charcoal='232238'
+"""Build Charlie: one sculpted skin on one skeleton. Run in factory Blender.
 
-def shade_rows(rows,n,colors):
-    return [c for c in colors for _ in range(n)]
+    blender -b --factory-startup --python-exit-code 1 -P art/charlie.py
 
-def ruffle(points,r,c):
-    tube(points,r,c,12,5)
+Writes game/models/Charlie.glb and art/Charlie.blend. The proportions and the
+muscles live in anatomy.py. This file meshes them, paints the coat, adds the
+face and collar, places the bones and weights the skin.
+"""
+import sys
+from pathlib import Path
+kit=Path(__file__).with_name("kit.py")
+exec(compile(kit.read_bytes(),str(kit),"exec"))
+sys.path.insert(0,str(Path(__file__).parent))
+import anatomy, bmesh
+from anatomy import HEAD, EAR, EYE, EYE_SIZE, NOSE, FORE, HIND, SPINE, TAIL
+from sculpt import Clay, Frame, rot
 
-def paw(center,scale=1.,turn=0.,c=twilight):
-    """Low, weight-bearing foot with a higher wrist and three toe arcs."""
-    M=Euler((0,0,turn)).to_matrix()
-    def at(x,y,z): return M@V((x,y,z))*scale+V(center)
-    rings=[]
-    for z,w,l,y in [(.003,.081,.085,.0),(.013,.125,.16,-.017),
-                    (.05,.144,.181,-.019),(.093,.14,.179,-.014),
-                    (.13,.127,.143,-.002),(.168,.099,.103,.029),(.187,.057,.068,.042)]:
-        ring=[]
-        for i in range(36):
-            a=i*tau/36
-            notch=.017*sin(a)**8*cos(10*a) if sin(a)<0 else 0.
-            ring.append(at(w*cos(a),y+l*sin(a)+notch,z))
-        rings.append(ring)
-    loft(rings,shade_rows(rings,36,[charcoal,charcoal,c,c,c,fur,fur]))
+DRAFT='--draft' in sys.argv
+VOXEL=.013 if DRAFT else .0096
+TARGET=13000            # vertices kept by the reduction, before long edges are split again
+scene.name="Charlie | sculpt and skeleton"
+
+# --- palette. Black fur is indigo in shade and rusty where the sun has been.
+fur='2a2839'; deep='191626'; sheen='3d3b54'; rust='41303a'; grey='4b4a62'
+skin_ear='4f3543'; skin_ear_in='70485a'; leather='1b1526'
+
+def B(p):
+    """Sculpt space (x, forward, height) to Blender."""
+    return V((float(p[0]),-float(p[1]),float(p[2])))
+
+def ramp(lo,hi,t):
+    u=np.clip((t-lo)/(hi-lo),0.,1.)
+    return u*u*(3.-2.*u)
+
+clay=anatomy.build(VOXEL)
+
+def surface(points, rounds=4):
+    """Pull points onto the skin along its gradient."""
+    p=np.asarray(points,float).copy()
+    for _ in range(rounds):
+        p-=clay.normals(p)*clay.sample(p)[:,None]
+    return p
+
+def front(x,z,lift=0.):
+    """First skin met by a ray into the face at head coordinates x, z."""
+    y=np.linspace(.62,.05,400)
+    pts=HEAD.o+np.stack([np.full_like(y,x),y,np.full_like(y,z)],1)@HEAD.b.T
+    d=clay.sample(pts)
+    i=int(np.argmax(d<0))
+    k=d[i-1]/(d[i-1]-d[i]) if i else 0.
+    return np.array((x,y[i-1]+(y[i]-y[i-1])*k+lift,z))
+
+# --- coat --------------------------------------------------------------
+col("01   Charlie   /   one skin, one skeleton")
+pts,quads=clay.skin()
+data=bpy.data.meshes.new('CatCoat')
+data.from_pydata([B(p) for p in pts],[],quads.tolist())
+coat=bpy.data.objects.new('CatCoat',data)
+collection.objects.link(coat)
+bpy.context.view_layer.objects.active=coat
+coat.select_set(True)
+
+# Spend vertices where silhouettes and expressions are read: face and paws.
+dense=coat.vertex_groups.new(name='dense')
+P=np.array(pts)
+face=ramp(1.02,1.20,P[:,1])*ramp(1.16,1.26,P[:,2])
+weight=np.clip(1.-.80*face-.55*(1.-ramp(.14,.24,P[:,2]))-.35*ramp(1.66,1.72,P[:,2])*ramp(.7,.8,P[:,1]),0.,1.)
+for q in np.unique(np.round(weight,2)):
+    dense.add(np.nonzero(np.round(weight,2)==q)[0].tolist(),float(q),'REPLACE')
+for _ in range(2):
+    now=len(coat.data.vertices)
+    if now<=TARGET*1.02: break
+    m=coat.modifiers.new('Reduce','DECIMATE')
+    m.ratio=TARGET/now
+    m.vertex_group='dense'
+    m.vertex_group_factor=.002
+    m.use_symmetry=True
+    m.symmetry_axis='X'
+    bpy.ops.object.modifier_apply(modifier=m.name)
+coat.vertex_groups.clear()
+m=coat.data
+m.validate()
+
+# Reduction leaves long slivers on the flanks and tail, and those crease when
+# the spine bends. Split them to an even weave, then relax it over the sculpt.
+def weave(p):
+    """Wanted edge length at a point."""
+    f_,h_=p[:,1],p[:,2]
+    fine=np.maximum(ramp(1.02,1.18,f_)*ramp(1.12,1.24,h_),1.-ramp(.12,.22,h_))
+    fine=np.maximum(fine,ramp(1.62,1.72,h_)*ramp(.7,.8,f_))
+    legs=(1.-ramp(.60,.85,h_))*(f_>-.95)
+    return np.minimum(.040-.022*fine,.040-.013*legs)
+bm=bmesh.new(); bm.from_mesh(m)
+for step in range(4):
+    bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table()
+    P=np.array([v.co for v in bm.verts])*(1,-1,1)
+    ends=np.array([(e.verts[0].index,e.verts[1].index) for e in bm.edges])
+    size=np.linalg.norm(P[ends[:,0]]-P[ends[:,1]],axis=1)
+    long_=np.nonzero(size>1.38*weave((P[ends[:,0]]+P[ends[:,1]])/2))[0]
+    if step<3:
+        bmesh.ops.subdivide_edges(bm,edges=[bm.edges[k] for k in long_],cuts=1)
+        bmesh.ops.triangulate(bm,faces=[f for f in bm.faces if len(f.verts)>3],quad_method='BEAUTY',ngon_method='BEAUTY')
+    bmesh.ops.beautify_fill(bm,faces=bm.faces[:],edges=bm.edges[:],method='ANGLE')
+    bm.verts.index_update(); bm.verts.ensure_lookup_table()
+    P=np.array([v.co for v in bm.verts])*(1,-1,1)
+    ends=np.array([(e.verts[0].index,e.verts[1].index) for e in bm.edges])
+    deg=np.bincount(ends.ravel(),minlength=len(P))[:,None]
+    for _ in range(3):
+        n=clay.normals(P)
+        mean=np.stack([np.bincount(ends[:,0],P[ends[:,1],k],len(P))+np.bincount(ends[:,1],P[ends[:,0],k],len(P)) for k in range(3)],1)/deg
+        step_=mean-P
+        P=surface(P+.45*(step_-n*(n*step_).sum(1,keepdims=True)),2)
+    for v,q in zip(bm.verts,P*(1,-1,1)): v.co=q
+bmesh.ops.recalc_face_normals(bm,faces=bm.faces[:])
+bm.to_mesh(m); bm.free()
+m.validate()
+P=np.empty((len(m.vertices),3)); m.vertices.foreach_get('co',P.ravel())
+P[:,1]*=-1.
+N=clay.normals(P,VOXEL*1.9)
+ends=np.empty((len(m.edges),2),dtype=int); m.edges.foreach_get('vertices',ends.ravel())
+size=np.linalg.norm(P[ends[:,0]]-P[ends[:,1]],axis=1)/weave((P[ends[:,0]]+P[ends[:,1]])/2)
+print('Edge length against wanted',*(round(float(q),2) for q in np.percentile(size,(1,10,50,90,99,100))))
+print('Coat vertices',len(m.vertices),'triangles',sum(len(p.vertices)-2 for p in m.polygons))
+
+def paint():
+    """Fur color with the light and shade of the forms worked in."""
+    x,f,h=P.T
+    ax=abs(x)
+    c=np.tile(np.array(linear(fur)[:3]),(len(P),1))
+    def wash(color,a):
+        c[:]+=(np.array(linear(color)[:3])-c)*np.clip(a,0,1)[:,None]
+    H=(P-HEAD.o)@HEAD.b                # head space
+    hx=abs(H[:,0])
+    on_head=ramp(.90,1.02,f)*ramp(1.10,1.22,h)
+    up=ramp(.05,.95,N[:,2])
+    cav=clay.cavity(P,N,VOXEL*3.5)
+    wide=clay.cavity(P,N,VOXEL*8.)
+    # Sun-bleached rust on the flanks and chest, cool sheen along the back.
+    flank=np.exp(-((h-.93)/.20)**2)*(1.-on_head)*ramp(-.95,-.6,f)
+    wash(rust,.40*flank*(1.-up))
+    wash(sheen,.62*up*(1.-on_head)*ramp(.95,1.25,h))
+    wash(sheen,.40*up*on_head)
+    # Creases sink, ridges catch: elbow, hock, shoulder blade, thigh, toes.
+    wash(deep,2.6*np.maximum(cav,0.)+2.4*np.maximum(wide,0.))
+    wash(sheen,1.1*np.maximum(-wide-.16,0.)*(1.-ramp(.3,.8,-N[:,2]))*(1.-flank))
+    # Underside and the inside of the legs.
+    wash(deep,.62*ramp(.10,.85,-N[:,2])*(1.-on_head))
+    # Smoky muzzle and cheeks, the grey bloom in the close-up photograph.
+    muzzle=np.exp(-((hx-.075)/.115)**2-((H[:,2]+.125)/.080)**2)*ramp(.25,.36,H[:,1])
+    wash(grey,.72*muzzle)
+    wash(grey,.40*np.exp(-((hx-.30)/.12)**2-((H[:,2]+.10)/.09)**2)*ramp(.02,.16,H[:,1]))
+    # Paws a touch lighter, so four feet can be counted against each other.
+    wash(grey,.42*(1.-ramp(.09,.20,h))*ramp(-.2,.5,N[:,2]))
+    wash('54404e',.85*ramp(.75,.95,-N[:,2])*(1.-ramp(.010,.03,h)))
+    # Rims of the eyes. The iris reads against the darkest value on him.
+    d=np.sqrt(((hx-EYE[0])/EYE_SIZE[0])**2+((H[:,2]-EYE[2])/EYE_SIZE[1])**2)
+    ahead=(N@HEAD.b)[:,1]
+    wash('120e1c',(1.-ramp(1.02,1.15,d))*ramp(.10,.2,H[:,1])*ramp(.30,.62,ahead))
+    # Inside of the ear: dusky mauve skin deepening into the canal.
+    E=anatomy.EAR_FRAME
+    Q=P.copy(); Q[:,0]=ax
+    e=(Q-E.o)@E.b
+    cup=Clay((0.,.6,1.3),(.62,1.4,2.02),VOXEL)
+    anatomy.ear_cup(cup)
+    inside=1.-ramp(.004,.020,abs(cup.sample(P)))
+    inside*=(f>.6)&(h>1.55)&(e[:,1]>-.03)&(e[:,2]>-.04)
+    wash(skin_ear,inside)
+    wash(skin_ear_in,inside*ramp(.02,.2,e[:,2])*.85*ramp(.0,.045,.115-abs(e[:,0])))
+    wash(deep,inside*(1.-ramp(-.03,.075,e[:,2])))
+    # Alpha says how ruffled the edge of a highlight may get: long on the body,
+    # clipped on the face and paws.
+    ruffle=(1.-.55*on_head)*(1.-.60*ramp(.12,.24,H[:,1])*on_head)*(.35+.65*ramp(.12,.40,h))*(1.-inside)
+    return np.concatenate([c,ruffle[:,None]],1)
+
+def flow():
+    """Lie of the coat: across the hairs, then along them. Back over the body,
+    down the legs, out from the nose on the head."""
+    x,f,h=P.T; ax=abs(x)
+    leg=1.-ramp(.55,.92,h); leg[f<-.95]=0.
+    across=(h-.8*ax)*(1.-leg)+(f+.9*ax)*leg
+    along=f*(1.-leg)+h*leg
+    H=(P-HEAD.o)@HEAD.b-np.array((0,.42,-.05))
+    face=ramp(.84,.96,f)*ramp(1.12,1.24,h)
+    r=np.linalg.norm(H,axis=1); turn_=np.arctan2(H[:,2],abs(H[:,0])+1e-3)
+    return np.stack([across*(1-face)+turn_*.30*face,along*(1-face)-r*face],1)
+
+a=m.color_attributes.new(name="Paint",type='FLOAT_COLOR',domain='POINT')
+a.data.foreach_set('color',paint().astype('f').ravel())
+layer=m.uv_layers.new(name='Flow')
+corner=np.empty(len(m.loops),dtype=int); m.loops.foreach_get('vertex_index',corner)
+layer.data.foreach_set('uv',flow()[corner].astype('f').ravel())
+m.materials.append(base)
+m.polygons.foreach_set('use_smooth',[True]*len(m.polygons))
+m.normals_split_custom_set_from_vertices((N*(1,-1,1)).tolist())
+m.update()
+
+# --- eyes --------------------------------------------------------------
+def eye(side):
+    """A lens fitted just proud of the socket. UV carries the eye shader's
+    coordinates, because a skinned vertex has already left model space."""
+    name='CatEyeR' if side<0 else 'CatEyeL'
+    R=rot(.0,.50,.0)
+    nu,nv=36,28
+    P3=[];uv=[];faces=[];colors=[]
+    for i in range(nu+1):
+        u=i*2/nu-1
+        arch=max(1e-4,1-u*u)**.5
+        for j in range(nv+1):
+            v=(j/nv*2-1)*arch
+            local=np.array((EYE_SIZE[0]*1.04*u,0.,EYE_SIZE[1]*1.04*v+.002*u))
+            q=np.array(EYE)+R@local
+            n=R@np.array((0.,1.,0.))
+            t=np.linspace(-.06,.14,90)
+            ray=HEAD.o+(q+t[:,None]*n)@HEAD.b.T
+            solid=np.nonzero(clay.sample(ray)<.0015)[0]
+            floor_=t[solid[-1]] if len(solid) else -.06
+            lens=-.030+.066*max(0.,1-u*u-v*v)**.62
+            y=min(max(floor_+.003,lens),lens+.010)
+            w=HEAD.p(q+n*y)
+            P3.append(B((side*w[0],w[1],w[2])))
+            uv.append((side*u,v))
+            colors.append('d9e27e')
+            if i and j:
+                k=len(P3)-1
+                f_=(k-nv-2,k-nv-1,k,k-1)
+                faces.append(f_ if side>0 else tuple(reversed(f_)))
+    o=group(name)
+    mesh(P3,faces,colors,True)
+    finish()
+    layer=o.data.uv_layers.new(name='Lids')
+    for loop_ in o.data.loops:
+        a,b=uv[loop_.vertex_index]
+        # Halved to stay inside the unit square. The exporter flips V.
+        layer.data[loop_.index].uv=(.5+.25*a,.5+.25*b)
+    return o
+
+parts={}
+for s in (-1,1): parts[eye(s).name]='Head'
+
+# --- nose, mouth, whiskers ------------------------------------------------
+def HP(v): return B(HEAD.p(v))
+def nose():
+    c=Clay((0.,1.22,1.25),(.16,1.60,1.60),.0042)
+    c.muscle([(0,NOSE[1]-.030,NOSE[2]+.020,.066,.030),(0,NOSE[1]+.004,NOSE[2]+.006,.060,.030),(0,NOSE[1]+.016,NOSE[2]-.022,.036,.026),(0,NOSE[1]+.004,NOSE[2]-.048,.012,.016)],k=0.,flat=(0,.8,.55),frame=HEAD)
+    c.muscle([(.036,NOSE[1]+.010,NOSE[2]-.004,.024),(.052,NOSE[1]-.010,NOSE[2]-.012,.018)],k=.012,frame=HEAD)
+    c.muscle([(.026,NOSE[1]+.046,NOSE[2]-.014,.0085),(.042,NOSE[1]+.034,NOSE[2]-.020,.0085),(.060,NOSE[1]+.012,NOSE[2]-.014,.006)],k=.006,frame=HEAD,mode='cut')
+    p,q=c.skin()
+    n=c.normals(p)
+    lit=np.clip(n[:,2]*.6+n[:,1]*.25,0,1)
+    dark=ramp(.0,.25,c.cavity(p,n,.012))
+    colors=[]
+    A,Bc,C=(np.array(linear(k)) for k in (leather,'5b4a62','0d0914'))
+    o=group('CatNose')
+    mesh([B(v) for v in p],[tuple(f) for f in q.tolist()],leather,True)
+    for i in range(len(p)): cs[i]=tuple(A+(Bc-A)*float(lit[i])**1.5*.8+(C-A)*float(dark[i])*.7)
+    finish()
+    bpy.context.view_layer.objects.active=o
+    d=o.modifiers.new('Reduce','DECIMATE'); d.ratio=.22
+    with bpy.context.temp_override(object=o,active_object=o): bpy.ops.object.modifier_apply(modifier=d.name)
+    return o
+parts[nose().name]='Head'
+
+def drawn(points,widths,c,lift=.003,sub=4,n=6):
+    """An ink line laid along the skin of the face."""
+    path=[]
+    for x,z in points: path.append(HP(front(x,z,lift)))
+    tube(path,widths,c,n,sub)
+
+group('CatFace')
+for s in (-1,1):
+    # Lip line: under the nose, around each whisker pad, up at the corner.
+    drawn([(s*.001,-.112),(s*.002,-.142),(s*.016,-.176),(s*.062,-.197),(s*.118,-.192),(s*.160,-.168),(s*.188,-.136)],
+          [.006,.0085,.0095,.0095,.0085,.007,.0015],leather)
+    for x,z in ((.095,-.098),(.140,-.104),(.112,-.128),(.156,-.132),(.128,-.156)):
+        p=front(s*x,z,.0005)
+        egg(HP(p),(.0065,.0065,.0065),leather,n=7,m=4)
+    # Brow whiskers, two each side.
+    for x,z,dx,dz in ((.150,.168,.060,.150),(.175,.158,.105,.115)):
+        a=front(s*x,z,-.004)
+        tube([HP(a),HP(a+np.array((s*dx*.45,.055,dz*.6))),HP(a+np.array((s*dx,.060,dz)))],[.0035,.0032,.0006],'8d8aa3',5,4)
+finish()
+parts['CatFace']='Head'
+for s in (-1,1):
+    name='CatWhiskersR' if s<0 else 'CatWhiskersL'
+    group(name)
+    for i,(x,z,out,drop,fwd) in enumerate([(.140,-.104,.40,.085,.02),(.156,-.132,.43,-.005,.01),(.128,-.156,.36,-.095,.02),(.112,-.128,.30,.035,.06)]):
+        a=front(s*x,z,-.006)
+        b=a+np.array((s*out*.40,.050+fwd,drop*.35+.030))
+        c=a+np.array((s*out*.78,.010+fwd,drop*.80+.022))
+        d=a+np.array((s*out,-.060+fwd,drop-.020))
+        tube([HP(p) for p in (a,b,c,d)],[.0042,.0042,.0030,.0006],'cfcbd6' if i<3 else '8d8aa3',5,5)
+    finish()
+    parts[name]='Whisker.R' if s<0 else 'Whisker.L'
+# The one peeking fang, on his left.
+group('CatFang')
+f0=front(.104,-.196,-.004)
+tube([HP(f0+(0,.0,.010)),HP(f0+(.003,.007,-.016)),HP(f0+(.005,.004,-.040))],[.014,.010,.0015],'fff4cb',9,4)
+finish()
+parts['CatFang']='Head'
+group('CatTongue')
+t0=front(0,-.176,-.045)
+spin(O,[(.0,.030,.012),(.030,.040,.014),(.075,.043,.014),(.112,.036,.012),(.135,.018,.008),(.142,.004,.003)],
+     shade_rows([],16,['b04a5e','d76b78','ea8089','f2959a','f2959a','f2959a']),16)
+finish()
+T=bpy.data.objects['CatTongue'].data
+for v in T.vertices:
+    x,y,z=v.co                       # a scoop that leaves the mouth and curls down
+    k=max(0.,z/.142)
+    v.co=HP(t0+np.array((x,z*.92,-.02-.045*k*k-y*(1.-1.6*(x/.04)**2*.4))))
+T.update()
+parts['CatTongue']='Tongue'
+
+# --- collar and moon. Kept from the first pass, refitted to the new neck.
+def collar():
+    at=np.array((0.,.790,1.215)); lean=rot(-.93)
+    F=Frame(at,lean)
+    # Follow the actual fur, pressed in slightly, instead of a perfect ring.
+    ring=[]
+    for i in range(56):
+        a=tau*i/56
+        d=np.array((sin(a),cos(a),0.))
+        r=np.linspace(.10,.48,200)
+        p=F.o+(r[:,None]*d)@F.b.T
+        out=np.nonzero(clay.sample(p)>-.004)[0]
+        ring.append((d,r[out[0]]))
+    rad=np.array([r for _,r in ring])
+    for _ in range(3): rad=(np.roll(rad,1)+rad*2+np.roll(rad,-1))/4
+    group('CatBand')
+    def hoop(z,extra): return [B(F.p(d*(r+extra)+np.array((0,0,z)))) for (d,_),r in zip(ring,rad)]
+    rows=[(-.034,-.006),(-.032,.012),(-.022,.018),(.022,.018),(.032,.012),(.034,-.006)]
+    rings=[hoop(z,e) for z,e in rows]
+    n=len(ring); pts_=[p for r in rings for p in r]; faces=[]
+    for i in range(len(rings)-1):
+        for j in range(n):
+            a,b=i*n+j,i*n+(j+1)%n
+            faces.append((a,a+n,b+n,b))
+    mesh(pts_,faces,[c for c in ('243a55','2d4c70','3d6189','3d6189','4b719a','243a55') for _ in range(n)],True)
+    for z in (-.026,.026):
+        loop_=hoop(z,.018)
+        tube(loop_+[loop_[0]],.0042,'88a2bf' if z>0 else '1b2a42',6)
     for s in (-1,1):
-        tube([at(.044*s,-.177,.031),at(.047*s,-.173,.078),at(.043*s,-.159,.103),at(.037*s,-.126,.136)],[.002,.008,.007,.001],inkblack,7,3)
+        k=int(round(s*.62/tau*56))%56
+        d,r=ring[k][0],rad[k]
+        egg(B(F.p(d*(r+.020))),(.012,.012,.012),'f4c77c',n=9,m=6)
+    finish()
+    parts['CatBand']='Collar'
+    r=rad[0]
+    return F, F.p(np.array((0.,r+.030,-.004)))
+F_collar,TAG=collar()
 
-def collar(name,p,rot,parent,scale=1.):
-    # Muted blue leather, brass studs and a punched crescent around a cat.
-    band=group('CatBand'+name,p,rot,parent)
-    band.scale=(scale,)*3
-    spin(O,[(-.032,.33,.357),(-.024,.346,.366),(.024,.344,.362),(.03,.33,.352)],'354059',48)
-    for z in (-.025,.024):
-        tube([(.343*cos(tau*i/48),.365*sin(tau*i/48),z) for i in range(49)],.005,'181828' if z<0 else '696686',7)
-    for s in (-1,1):
-        for i in range(1):
-            a=s*.59
-            egg((.346*sin(a),-.369*cos(a),0),(.01,.009,.009),'f4c77c',n=9,m=7)
-    # The tag has its own pivot so it can lag behind a change of direction.
-    charm=group('CatCharm'+name,tuple(V(p)+Euler(rot).to_matrix()@V((-.018,-.381*scale,.038 if name=='Box' else .012))),(-.26,-.115,-.11),parent)
-    charm.scale=(scale,)*3
-    if name=='Box': charm.scale=(.842,)*3
+def moon(at):
+    group('CatCharm')
+    S=1.12
+    def Q(x,y,z): return B(at)+V((x,y,z))*S
     def ring(x,y,z,r,w,c):
-        tube([(x+r*cos(tau*i/24),y,z+r*sin(tau*i/24)) for i in range(25)],w,c,8)
-    tube([(0,.058,.0),(0,.005,-.008),(0,0,-.034)],.012,'e6a33f',9,3)
-    ring(0,0,-.029,.035,.011,'db9038')
-    ring(0,-.008,-.026,.033,.006,'ffed97')
-    # Nested variable-width arcs, with a bevel catching the top light.
+        tube([Q(x+r*cos(tau*i/24),y,z+r*sin(tau*i/24)) for i in range(25)],w*S,c,8)
+    tube([Q(0,.030,.012),Q(0,.000,.0),Q(0,-.004,-.022)],.010*S,'e6a33f',8,3)
+    ring(0,-.004,-.034,.030,.009,'db9038')
     def crescent(y,w,c):
-        pts=[]; faces=[]
+        p=[];faces=[]
         for j in range(37):
-            a=j/36
-            t=.805+a*(tau-1.61)
-            r=.111*w
-            u=.145*w
+            a=j/36; t=.805+a*(tau-1.61); r=.105*w
             for edge in (0,1):
                 x,z=r*cos(t),r*sin(t)
                 if edge:
-                    x+=.055*w*(sin(a*pi)**.68)
+                    x+=.052*w*(sin(a*pi)**.68)
                     z*=1-.31*(sin(a*pi)**.55)
-                pts.append((x,y,-.16+z))
-            if j>0: faces.append((2*j-2,2*j,2*j+1,2*j-1))
-        mesh(pts,faces,c)
-    crescent(.008,1.11,'ad5825')
-    crescent(-.003,1.03,'f0a431')
-    crescent(-.012,.935,'ffdf6a')
-    tube([(.111*cos(a),-.014,-.16+.111*sin(a)) for a in [.83,1.22,1.72,2.22,2.66,3.4,4.4,5.46]],[.004,.008,.009,.008,.007,.008,.008,.004],'fff0a0',7,5)
-    egg((.022,-.017,-.199),(.027,.014,.04),'ffe88b',n=14,m=9)
-    egg((.022,-.018,-.157),(.026,.015,.024),'ffe88b',n=14,m=9)
-    for s in (-1,1):
-        tube([(.021+s*.014,-.02,-.148),(.022+s*.021,-.022,-.116)],[.012,.001],'ffe88b',8)
-    tube([(.025,-.023,-.217),(.036,-.027,-.25),(.059,-.027,-.268),(.081,-.026,-.262)],[.009,.008,.007,.002],'fdc951',8,4)
-    for i in range(4):
-        a=2.1+i*.63
-        egg((-.002+.085*cos(a),-.024,-.16+.086*sin(a)),(.008,.003,.008),'c38130',n=8,m=5)
-
-def seated():
-    global cat,head
-    col('01   Charlie   /   on his rounds')
-    cat=group('Charlie',(-.463,-.712,.0),(0,0,.147),empty=True)
-    # Pelvis resting back, breastbone forward, legs under the shoulders.
-    group('CatCoat',parent=cat)
-    trunk=[(.055,.176,.19,0,.317),(.102,.298,.304,0,.323),(.218,.387,.401,0,.291),
-           (.41,.396,.468,0,.244),(.615,.368,.48,0,.146),(.775,.362,.45,0,.036),
-           (.898,.356,.398,0,-.056),(1.034,.317,.343,0,-.097),
-           (1.172,.288,.264,0,-.128),(1.266,.184,.183,0,-.143)]
-    spin(O,trunk,shade_rows(trunk,36,[charcoal]*3+[fur]*4+[twilight]*3),36)
-    for s in (-1,1):
-        # Visible folded haunch with a high stifle and the heel drawn under it.
-        thigh=[(.052,.083,.149,s*.356,.176),(.111,.141,.235,s*.373,.175),
-               (.202,.19,.294,s*.371,.197),(.333,.211,.342,s*.343,.265),
-               (.428,.193,.333,s*.318,.319),(.549,.169,.269,s*.283,.381),
-               (.647,.116,.186,s*.239,.393),(.69,.055,.099,s*.196,.354)]
-        spin(O,thigh,shade_rows(thigh,28,[charcoal,fur,fur,fur,fur,twilight,twilight,blue]),28)
-        paw((s*.386,-.076,.001),.887,s*.217)
-    # Forelimbs have continuous shoulder, elbow, carpus and paw contours.
-    for s in (-1,1):
-        group('CatReach' if s>0 else 'CatBrace',parent=cat)
-        d=.051 if s<0 else -.024
-        rows=[(.12,.087,.087,s*.16,-.406+d),(.172,.089,.089,s*.162,-.391+d),
-              (.224,.082,.083,s*.17,-.358+d),(.3,.083,.084,s*.184,-.341+d),
-              (.399,.089,.093,s*.196,-.315+d),(.532,.093,.105,s*.213,-.271+d),
-              (.637,.107,.119,s*.226,-.235+d),(.748,.129,.148,s*.221,-.206+d),
-              (.845,.132,.144,s*.207,-.17+d),(.922,.12,.121,s*.188,-.14+d),
-              (.996,.066,.069,s*.152,-.14+d)]
-        spin(O,rows,shade_rows(rows,24,[fur,fur,twilight,twilight,twilight,twilight,fur,fur,fur,fur,fur]),24)
-        paw((s*.16,-.449+d,.0),1.,s*.044)
-    group("CatBib",parent=cat)
-    for s in (-1,1):
-        ruffle([(s*.206,-.283,.917),(s*.262,-.298,.859),(s*.319,-.283,.791)],[.092,.06,.003],twilight)
-    ruffle([(-.053,-.366,.903),(-.066,-.399,.788),(-.062,-.364,.692)],[.116,.086,.002],twilight)
-    collar('Sit',(0,-.107,1.006),(.052,0,-.176),cat)
-    group('CatTail',(-.262,.48,.189),parent=cat)
-    # Rounded end with a little hook, like the approach on the porch.
-    tube([(0,0,0),(-.379, .113,-.059),(-.689,.137,-.071),(-1.001,.067,.026),
-          (-1.18,-.042,.249),(-1.199,-.135,.51),(-1.124,-.149,.743),
-          (-1.17,-.15,.894),(-1.288,-.166,.944),(-1.391,-.178,.9),
-          (-1.426,-.185,.854),(-1.438,-.185,.823)],
-         [.116,.119,.116, .113,.109,.107,.103,.103,.101,.088,.067,.008],fur,20,5)
-    head=group('CatHead',(0,-.19,1.483),(radians(-24.5),radians(-3.4),-.348),cat,True)
-    model_head(head)
-
-# Skull cross sections. Cheeks are full below the eye, the jaw tapers into a small chin.
-skull=[(-.416,.047,.074,-.112),(-.39,.162,.151,-.101),(-.335,.336,.275,-.048),
-       (-.269,.454,.36,-.019),(-.183,.526,.407,0),(-.112,.551,.43,.009),
-       (.009,.52,.445,.012),(.111,.501,.438,.019),(.196,.468,.417,.024),
-       (.284,.413,.375,.036),(.357,.326,.301,.039),(.413,.206,.196,.047),
-       (.436,.114,.124,.052),(.447,.032,.033,.052)]
-
-def shell(x,z):
-    for (a,w,l,y),(b,W,L,Y) in zip(skull,skull[1:]):
-        if a<=z<=b:
-            k=(z-a)/(b-a)
-            radius=w+(W-w)*k
-            return y+(Y-y)*k-(l+(L-l)*k)*sqrt(max(.0,1-(x/radius)**2))
-    return -.085
-
-def glass(s,pivot):
-    # A convex, swept ocular surface with a painted iris in Blender. The
-    # Godot material animates lids and pupils on the same surface.
-    cx=s*.21; z0=.079; y0=shell(cx,z0)
-    group('CatEye'+('L' if s<0 else 'R'),(cx,y0,z0),parent=pivot)
-    nv=44; nu=60; pts=[]; colors=[]; faces=[]
-    for i in range(nu+1):
-        u=i*2/nu-1
-        arch=max(.0001,1-u*u)**.548
-        for j in range(nv+1):
-            v=(j/nv*2-1)*arch
-            x=.174*u
-            z=.163*v+.011*u*s
-            y=shell(x+cx,z+z0)-y0-.009-.036*max(0.,1.-u*u-v*v)
-            pts.append((x,y,z))
-            colr='92ba79' if v>.25 else 'dfe885' if v>-.48 else 'ffdf82'
-            if ((x-.017+s*.021)/.072)**2+((z-.009)/.141)**2<1: colr='170f24'
-            if ((x+.009+s*.021)/.024)**2+((z-.076)/.025)**2<1: colr='fff8db'
-            colors.append(colr)
-            if i and j:
-                k=len(pts)-1
-                faces.append((k-nv-2,k-1,k,k-nv-1))
-    mesh(pts,faces,colors,True)
-
-def model_head(pivot):
-    group('CatMask',parent=pivot)
-    spin(O,[(z,w,l,0,y) for z,w,l,y in skull],shade_rows(skull,48,[charcoal]*4+[fur]*6+[twilight]*4),48)
-    # At the temples, loose cheek fur turns down. The crown has a single cowlick.
-    for s in (-1,1):
-        ruffle([(s*.353,.029,-.094),(s*.504,.024,-.131),(s*.618,.011,-.094)],[.168,.081,.0015],fur)
-        ruffle([(s*.337,.014,-.183),(s*.438,-.008,-.215),(s*.563,-.018,-.233)],[.117,.067,.002],fur)
-    ruffle([(.025,.014,.391),(-.077,-.022,.439),(-.164,-.014,.509),(-.215,.008,.51)],[.07,.061,.026,.002],twilight)
-    ruffle([(.111,-.007,.388),(.039,-.031,.433),(-.019,-.038,.498)],[.059,.044,.002],twilight)
-    for s in (-1,1):
-        # Flared pinnae with a recessed, warm inner cup. Local pivot at the base.
-        ear=group('CatEar'+('L' if s<0 else 'R'),(s*.324,.022,.207),(.021,s*(.037 if s<0 else .076),s*.087),pivot)
-        profile=[(-.149,.163,.145),(-.031,.203,.175),(.072,.196,.156,s*.027,.007),
-                 (.181,.158,.127,s*.068,.026),(.312,.096,.087,s*.123,.044),
-                 (.411,.047,.046,s*.149,.061),(.459,.021,.023,s*.154,.064),(.467,.005,.007,s*.158,.069)]
-        spin(O,profile,shade_rows(profile,28,[fur,fur,fur,fur,twilight,twilight,twilight,twilight]),28)
-        spin(O,[(-.013,.094,.036,s*.033,-.136),(.063,.124,.046,s*.04,-.135),
-                (.144,.103,.039,s*.076,-.1),(.263,.061,.028,s*.117,-.044),
-                (.367,.021,.016,s*.154,.011),(.381,.005,.006,s*.161,.018)],
-                shade_rows([],20,['874457','ac5563','c96d70','e69083','f7a685','efac86']),20)
-        ruffle([(-s*.039,-.158,.017),(s*.046,-.169,.039),(s*.131,-.181,.112)],[.038,.038,.002],twilight)
-    group('CatFace',parent=pivot)
-    # Paired whisker pads, a narrow bridge and a chin visible below the smile.
-    egg((0,-.365,-.271),(.145,.086,.072),'403d54',n=24)
-    for s in (-1,1):
-        egg((s*.104,-.403,-.167),(.151,.089,.09),'44435b',(0,.08*s,.264*s),n=28)
-        for x,z in ((.16,-.142),(.202,-.156),(.166,-.183)):
-            egg((s*x,-.49+(x-.15)*.62,z),(.011,.007,.011),'242035',n=8,m=5)
-        for j in range(3):
-            pts=[(s*.205,-.452,-.144-j*.027),(s*.347,-.48,-.121-j*.048),
-                 (s*.565,-.477,-.083-j*.087),(s*(.758-.064*j),-.463,-.08-j*.126)]
-            tube(pts,[.005,.007,.005,.001],'2a2439' if j!=1 else '635a70',7,4)
-        # Short, tapered expression marks instead of outlined sockets.
-        path=[]
-        for x,z in [(.116,.267),(.169,.293+s*.012),(.235,.298+s*.01),(.279,.279+s*.009)]:
-            path.append((s*x,shell(x,z)-.013,z))
-        tube(path,[.002,.012,.011,.002],'635e76',8,4)
-    tube([(-.181,-.464,-.214),(-.15,-.48,-.231),(-.079,-.486,-.238),
-          (0,-.493,-.203),(.069,-.491,-.232),(.153,-.48,-.213),(.216,-.456,-.174)],
-          [.003,.011,.014,.012,.012,.014,.002],inkblack,10,5)
-    tube([(.127,-.473,-.221),(.139,-.476,-.255),(.144,-.475,-.257)],[.023,.009,.002],'fff4cb',10)
-    tube([(0,-.509,-.127),(0,-.496,-.171),(0,-.493,-.205)],[.011,.009,.01],inkblack)
-    spin((0,-.496,-.12),[(-.04,.008,.011),(-.022,.036,.034),(.013,.078,.045),(.034,.074,.036),(.043,.047,.026)],'170f24',24)
-    egg((-.014,-.537,-.099),(.034,.007,.01),'96849a',n=14,m=6)
-    group('CatTongue',(0,-.484,-.229),parent=pivot)
-    egg((0,-.036,-.028),(.056,.033,.063),'ed8a90',(-.508,0,0),n=20)
-    line((0,-.066,-.026),(0,-.078,-.061),.004,'bf5063')
-    for s in (-1,1): glass(s,pivot)
+                p.append(Q(x,y,-.162+z))
+            if j: faces.append((2*j-2,2*j-1,2*j+1,2*j))
+        mesh(p,faces,c)
+    crescent(.012,1.11,'ad5825'); crescent(.0,1.11,'c97a2c'); crescent(-.006,1.03,'f0a431'); crescent(-.014,.935,'ffdf6a')
+    def bead(p,r,c): egg(Q(*p),tuple(v*S for v in r),c,n=12,m=8)
+    bead((.022,-.018,-.198),(.026,.013,.038),'ffe88b'); bead((.022,-.020,-.158),(.025,.014,.023),'ffe88b')
+    for s in (-1,1): tube([Q(.021+s*.014,-.022,-.149),Q(.022+s*.021,-.024,-.119)],[.011*S,.001],'ffe88b',7)
+    tube([Q(.025,-.024,-.216),Q(.036,-.028,-.248),Q(.058,-.028,-.264),Q(.078,-.026,-.258)],[.008,.007,.006,.002],'fdc951',7,4)
     finish()
+    parts['CatCharm']='Charm'
+moon(TAG)
+# The moon must never sink into his chest. The rig keeps it ahead of this line.
+brisket=[]
+for z in np.arange(.60,1.21,.10):
+    y=np.linspace(1.3,.4,900); d=clay.sample(np.stack([0*y,y,0*y+z],1))
+    brisket.append(round(float(y[int(np.argmax(d<0))]),3))
+print('Front of the chest from .60 up',brisket)
 
-seated()
+# --- skeleton ----------------------------------------------------------
+rig_data=bpy.data.armatures.new('Charlie')
+rig=bpy.data.objects.new('Rig',rig_data)
+collection.objects.link(rig)
+rig.show_in_front=True
+rig_data.display_type='STICK'
+bpy.ops.object.select_all(action='DESELECT')
+bpy.context.view_layer.objects.active=rig
+rig.select_set(True)
+bpy.ops.object.mode_set(mode='EDIT')
+E=rig_data.edit_bones
+def bone(name,a,b,parent=None,deform=True):
+    e=E.new(name)
+    e.head=B(a); e.tail=B(b)
+    e.parent=E[parent] if parent else None
+    e.use_deform=deform
+    # One convention everywhere: local Z points as far toward the sky or the
+    # nose as the bone allows, so rest rolls never surprise the solver.
+    d=(e.tail-e.head).normalized()
+    e.align_roll(V((0,0,1)) if abs(d.z)<.8 else V((0,-1,0)))
+    return e
+spine=[(n,(0.,*p)) for n,p in SPINE]
+bone('Root',(0,0,0),(0,.3,0),deform=False)
+for i,(n,p) in enumerate(spine):
+    q=spine[i+1][1] if i+1<len(spine) else HEAD.p((0,.10,.05))
+    bone(n,p,q,'Root' if i==0 else spine[i-1][0])
+bone('Jaw',HEAD.p((0,.06,-.130)),HEAD.p((0,.36,-.215)),'Head')
+bone('Tongue',HEAD.p(t0),HEAD.p(t0+(0,.13,-.04)),'Jaw',False)
+bone('Collar',F_collar.o,F_collar.p((0,.2,0)),'Neck2',False)
+bone('Charm',TAG,TAG+np.array((0,0,-.25)),'Neck2',False)
+bone('Pouch',(0,-.16,.80),(0,-.20,.62),'Lumbar1')
+for i in range(9):
+    a,b=TAIL[i],TAIL[i+1]
+    bone('Tail%d'%i,(0,*a),(0,*b),'Pelvis' if i==0 else 'Tail%d'%(i-1))
+ear_top=anatomy.EAR_FRAME
+for s,t in ((1,'.L'),(-1,'.R')):
+    X=lambda p: (s*p[0],p[1],p[2])
+    chain=[('Scapula','blade'),('Humerus','shoulder'),('Radius','elbow'),('Carpus','carpus'),('Fingers','knuckle')]
+    for i,(n,j) in enumerate(chain):
+        nxt=FORE[chain[i+1][1]] if i<4 else FORE['toe']
+        bone(n+t,X(FORE[j]),X(nxt),'Chest' if i==0 else chain[i-1][0]+t)
+    chain=[('Femur','hip'),('Tibia','stifle'),('Metatarsus','hock'),('Toes','knuckle')]
+    for i,(n,j) in enumerate(chain):
+        nxt=HIND[chain[i+1][1]] if i<3 else HIND['toe']
+        bone(n+t,X(HIND[j]),X(nxt),'Pelvis' if i==0 else chain[i-1][0]+t)
+    bone('Ear'+t,X(ear_top.p((0,-.01,-.05))),X(ear_top.p((.012,-.02,.26))),'Head')
+    p=HEAD.p(front(.12,-.13)); bone('Whisker'+t,X(p),X(p+np.array((.25,0,0))),'Head',False)
+bpy.ops.object.mode_set(mode='OBJECT')
 
+# --- skin weights ---------------------------------------------------------
+# Bone heat gives anatomical falloff at the hips and shoulders. A few regions
+# are then assigned by hand because they are cartilage, fat or fur, not bone.
+bpy.ops.object.select_all(action='DESELECT')
+coat.select_set(True); rig.select_set(True)
+bpy.context.view_layer.objects.active=rig
+bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+names=[b.name for b in rig_data.bones if b.use_deform]
+index={n:i for i,n in enumerate(names)}
+for n in names:
+    if n not in coat.vertex_groups: coat.vertex_groups.new(name=n)
+W=np.zeros((len(P),len(names)))
+lookup={g.index:index.get(g.name,-1) for g in coat.vertex_groups}
+for v in coat.data.vertices:
+    for g in v.groups:
+        if lookup[g.group]>=0: W[v.index,lookup[g.group]]=g.weight
+empty=W.sum(1)<1e-4
+print('Heat missed',int(empty.sum()),'vertices')
+x,f,h=P.T
+if empty.any():
+    seg=[(np.array((*rig_data.bones[n].head_local,)),np.array((*rig_data.bones[n].tail_local,))) for n in names]
+    Q=P[empty]*(1,-1,1)
+    d=[]
+    for a_,b_ in seg:
+        ab=b_-a_; t=np.clip(((Q-a_)@ab)/(ab@ab),0,1)
+        d.append(np.linalg.norm(Q-a_-t[:,None]*ab,axis=1))
+    W[np.nonzero(empty)[0],np.argmin(d,0)]=1.
+W/=W.sum(1,keepdims=True)
 
-def off_duty():
-    col("10   Charlie   /   alternative poses")
-    def pose_face(name,p,rot,rig):
-        pivot=group(name,p,rot,rig,True)
-        for old in head.children:
-            copy=old.copy()
-            copy.name=old.name+name
-            copy.parent=pivot
-            collection.objects.link(copy)
-        return pivot
+def give(name,amount,source=None):
+    """Move weight to one bone, from everything or from a list of bones."""
+    k=index[name]; amount=np.clip(amount,0,1)
+    if source is None:
+        W[:]*=(1-amount)[:,None]; W[:,k]+=amount
+    else:
+        for s in source:
+            W[:,k]+=W[:,index[s]]*amount; W[:,index[s]]*=1-amount
+H=(P-HEAD.o)@HEAD.b
+# The spine is shared out by distance along it. Heat favours whichever bone
+# happens to lie nearest the skin, which starves the neck.
+axial=[n for n,_ in SPINE]
+joints=np.array([(p[0],p[1]) for _,p in SPINE]+[tuple(HEAD.p((0,.10,.05))[1:])])
+arc=np.concatenate([[0],np.cumsum(np.linalg.norm(np.diff(joints,axis=0),axis=1))])
+best=np.full(len(P),9.); s_=np.zeros(len(P))
+for i in range(len(joints)-1):
+    a_,b_=joints[i],joints[i+1]; ab=b_-a_
+    t=np.clip(((P[:,1:]-a_)@ab)/(ab@ab),0,1)
+    d=np.linalg.norm(P[:,1:]-a_-t[:,None]*ab,axis=1)
+    near_=d<best; best[near_]=d[near_]; s_[near_]=(arc[i]+t*(arc[i+1]-arc[i]))[near_]
+share=np.zeros((len(P),len(axial)))
+# The back bends over a whole joint's length, the neck over less.
+reach=[.125 if i<5 else .085 for i in range(len(axial))]
+edge_=[np.ones(len(P))]+[ramp(arc[i]-reach[i],arc[i]+reach[i],s_) for i in range(1,len(axial))]+[np.zeros(len(P))]
+for i in range(len(axial)): share[:,i]=edge_[i]-edge_[i+1]
+collared=ramp(.66,.80,f+.30*(h-1.1))*ramp(.95,1.06,h)
+for t in ('.L','.R'):
+    for n in ('Scapula','Humerus'): give('Neck1',collared,[n+t])
+k_=[index[n] for n in axial]
+W[:,k_]=share*W[:,k_].sum(1,keepdims=True)
+skull=ramp(-.20,-.02,H[:,1]+.30*H[:,2])*ramp(1.10,1.22,h+.25*(f-.9))
+for n in ('Jaw','Ear.L','Ear.R'): W[:,index['Head']]+=W[:,index[n]]; W[:,index[n]]=0
+give('Head',skull)
+for s,n in ((1,'Ear.L'),(-1,'Ear.R')):
+    Q=P.copy(); Q[:,0]*=s
+    e=(Q-ear_top.o)@ear_top.b
+    give(n,ramp(-.035,.075,e[:,2])*(x*s>.05)*(1.-ramp(.13,.20,abs(e[:,1])))*(h>1.55),['Head'])
+# Lower lip and chin swing with the jaw. The lip line stays sharp.
+lip=np.interp(abs(H[:,0]),[0,.06,.12,.19,.30],[-.182,-.199,-.194,-.140,-.150])
+give('Jaw',(1.-ramp(-.010,.006,H[:,2]-lip))*ramp(.02,.20,H[:,1])*(1.-ramp(.16,.26,abs(H[:,0]))),['Head'])
+# Belly fat hangs from the lumbar spine.
+bag=np.exp(-((f+.20)/.30)**2)*(1.-ramp(.62,.86,h))*(1.-ramp(.17,.27,abs(x)))
+for n in ('Pouch',): W[:,index['Lumbar1']]+=W[:,index[n]]; W[:,index[n]]=0
+give('Pouch',.80*bag,['Pelvis','Lumbar1','Lumbar2','Thorax1','Femur.L','Femur.R'])
+# Ribs are a cage. Limb bones may slide under the skin, not drag the sternum.
+mid=1.-ramp(.03,.13,abs(x))
+for t in ('.L','.R'):
+    for n in ('Humerus','Scapula','Radius'): give('Chest',.85*mid,[n+t])
+    give('Pelvis',.75*mid*ramp(-1.,-.4,f),['Femur'+t,'Tibia'+t])
 
-    loaf=group("Loaf",(-3.614,.689,.009),(0,0,-.336),empty=True)
-    group('CatTucked',parent=loaf)
-    egg((-.041,-.044,.451),(.722,.655,.404),fur)
-    tube([(-.408,-.279,.41),(-.546,-.521,.319),(-.408,-.747,.245),(-.211,-.849,.217),(.012,-.824,.22)],[.15,.165,.136,.119,.097],twilight,20,5)
-    egg((.062,-.841,.222),(.148,.118,.112),blue)
-    group("CatKnead",(.323,-.308,.446),parent=loaf)
-    tube([(0,0,0),(.049,-.264,-.074),(.111,-.492,-.163),(.142,-.807,-.205),(.181,-.96,-.229)],[.171,.147,.108,.093,.086],fur,20,5)
-    paw((.192,-.994,-.369),.99,.127)
-    collar("Box",(-.093,-.594,.486),(.267,0,-.21),loaf,1.03)
-    pose_face('BoxHead',(-.12,-.671,.738),(-.252,.084,-.056),loaf).scale=(.92,)*3
-    box.scale=loaf.scale=(.915,)*3
-    snooze=group('Sunbath',(-.668,-1.134,.466),(.0,.0,-.27),empty=True)
-    group('CatBelly',parent=snooze)
-    egg((.071,0,.011),(.811,.45,.442),fur,(0,-.024,0),32,20)
-    egg((.083,-.167,.197),(.596,.286,.274),'35344b',n=32)
-    for j in range(3):
-        x=.173+j*.091
-        ruffle([(x,-.427,.281),(x+.013,-.357,.366),(x-.043,-.298,.409)],[.002,.018,.002],'46435a')
-    for s in (-1,1):
-        # Stifle folds towards the ribcage, hock folds back out, paw turns under.
-        group('CatKick' if s>0 else 'CatHind',(.413,.187*s,.0),parent=snooze)
-        egg((.1,s*.092,.064),(.338,.229,.24),fur,(0,.055,-s*.28))
-        tube([(.008,.137*s,.139),(.14,.262*s,.145),(.401,.276*s,.04),
-              (.624,.245*s,-.13),(.751,.328*s,-.201),(.901,.447*s,-.223)],
-             [.174,.161,.133,.102,.082,.09],fur,18,5)
-        egg((.946,.479*s,-.222),(.176,.128,.111),twilight,(0,.06,s*.607),n=22)
-        for j in (-1,1):
-            tube([(1.056,(.531+j*.041)*s,-.161),(1.012,(.542+j*.039)*s,-.139),(.979,(.53+j*.037)*s,-.124)],[.003,.007,.002],inkblack,8,3)
-    collar('Sun',(-.549,.013,.07),(.016,-1.253,.08),snooze,1.037)
-    group('CatSwitch',(.604,.112,-.193),parent=snooze)
-    tube([(0,0,0),(.346,.145,-.138),(.812,.111,-.151),(1.136,.046,-.119),
-          (1.293,-.078,-.111),(1.347,-.215,-.085),(1.307,-.266,-.077)],
-         [.12,.117,.109,.096,.095,.084,.012],fur,18,5)
-    sleephead=pose_face('NapHead',(-.94,.023,.126),(0,0,0),snooze)
-    sleephead.rotation_euler=(Matrix.Rotation(-.641,3,'X')@Matrix.Rotation(-1.037,3,'Y')).to_euler()
-    for s in (-1,1):
-        group('CatStretch' if s>0 else 'CatShade',(-.349,.263*s,.106),parent=snooze)
-        end=V((-.559,.671,.413) if s>0 else (-.642,-.235,.611))
-        tube([(0,0,0),(-.114,s*.163,.102),(-.213,s*.231,.196),
-              end*.79,end*.966,end],[.141,.125,.101,.086,.082,.088],fur,20,5)
-        egg(end,(.149,.139,.121),twilight,(0,.41,.279*s))
-        if s>0:
-            egg(end+V((.024,-.079,.068)),(.053,.049,.058),'a2757f',n=16,m=9)
-            for i in (-1,0,1):
-                egg(end+V((-.066+i*.036,-.066-.038*i,.07+.003*i)),(.026,.022,.025),'d0938a',n=12,m=7)
+# Relax over the surface so elbows and stifles fold through a wide band.
+edges=np.empty((len(m.edges),2),dtype=int); m.edges.foreach_get('vertices',edges.ravel())
+deg=np.bincount(edges.ravel(),minlength=len(P)).astype(float)
+sharp=np.maximum((h<.16)*1.,(skull>.5)*1.)          # toes and face keep their edges
+# The loose skin between shoulder blade and ribs needs a wider band still.
+flank=ramp(-.50,-.25,f)*(1.-ramp(.50,.66,f))*ramp(.66,.82,h)*ramp(.10,.20,abs(x))
+for pass_ in range(27):
+    S=np.stack([np.bincount(edges[:,0],W[edges[:,1],j],len(P))+np.bincount(edges[:,1],W[edges[:,0],j],len(P)) for j in range(W.shape[1])],1)
+    k=(.5*(1.-sharp)*(1. if pass_<7 else flank))[:,None]
+    W=W*(1-k)+S/deg[:,None]*k
+# Four influences, as the game reads them. Take the fifth off the others, so a
+# bone fades out before it is dropped and neighbors never part company.
+order=np.argsort(-W,axis=1)
+W=np.maximum(W-W[np.arange(len(P)),order[:,4]][:,None],0.)
+keep=np.zeros_like(W); rows_=np.arange(len(P))[:,None]
+keep[rows_,order[:,:4]]=W[rows_,order[:,:4]]
+W=keep/keep.sum(1,keepdims=True)
+coat.vertex_groups.clear()
+for n in names: coat.vertex_groups.new(name=n)
+for j,n in enumerate(names):
+    g=coat.vertex_groups[n]
+    for i in np.nonzero(W[:,j]>.002)[0]: g.add([int(i)],float(W[i,j]),'REPLACE')
+
+for name,b in parts.items():
+    o=bpy.data.objects[name]
+    o.parent=rig
+    g=o.vertex_groups.new(name=b)
+    g.add(list(range(len(o.data.vertices))),1.,'REPLACE')
+    o.modifiers.new('Rig','ARMATURE').object=rig
+for o in collection.objects:
+    if o.type=='MESH':
+        assert all(v.groups for v in o.data.vertices), o.name
+near=np.abs((P-F_collar.o)@F_collar.b[:,2])<.03
+near&=(np.linalg.norm(P-F_collar.o,axis=1)<.42)
+print('Under the collar',{n:round(float(w),2) for n,w in zip(names,W[near].mean(0)) if w>.02})
+print('Bones',len(rig_data.bones),'parts',len(parts))
+
+# --- save ---------------------------------------------------------------
+if '--no-save' not in sys.argv:
+    bpy.ops.object.select_all(action='DESELECT')
+    bpy.ops.export_scene.gltf(filepath=str(root/'game'/'models'/'Charlie.glb'),export_format='GLB',
+        export_vertex_color='ACTIVE',export_materials='NONE',export_yup=True,export_skins=True,
+        export_animations=False,export_all_influences=False,export_influence_nb=4,export_def_bones=False)
+    scene.render.resolution_x,scene.render.resolution_y=1600,900
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type!='VIEW_3D': continue
+            space=area.spaces.active
+            space.shading.color_type='VERTEX'
+            space.shading.light='STUDIO'
+            space.shading.show_cavity=True
+            space.region_3d.view_location=(0,0,1.)
+            space.region_3d.view_rotation=(V((3.85,-4.2,2.))).to_track_quat('Z','Y')
+            space.region_3d.view_distance=4.5
+    bpy.context.preferences.filepaths.save_version=0
+    bpy.ops.wm.save_as_mainfile(filepath=str(root/'art'/'Charlie.blend'),compress=True)

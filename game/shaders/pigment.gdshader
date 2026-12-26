@@ -3,7 +3,7 @@ render_mode cull_disabled, ambient_light_disabled, specular_disabled;
 
 // All pigments come from Blender. Work in an approximate perceptual space
 // for the ramps, then return linear light to the mobile renderer.
-#include "res://shaders/acting.gdshaderinc"
+#include "res://shaders/coat.gdshaderinc"
 uniform sampler2D paper : repeat_enable, filter_linear_mipmap;
 uniform sampler2D contacts : repeat_disable, filter_linear;
 uniform bool actor = false;
@@ -14,15 +14,9 @@ uniform bool carton = false;
 uniform bool pavement = false;
 uniform bool deck = false;
 uniform float cat_height = 0.;
-uniform float brush : hint_range(0,2) = 1.;
-uniform float dawn = 0.;
-uniform float evening : hint_range(0,1) = 0.;
-uniform float steps : hint_range(0,1) = 1.;
 uniform float shade : hint_range(0.,1.) = .7;
-uniform float wash : hint_range(0.,1.) = 0.;
-uniform bool napping = false;
-uniform bool walking = false;
 uniform vec3 body_shadow;
+uniform vec2 body_size = vec2(.912,.385);
 uniform vec3 feet[4];
 uniform int vignette = 0;
 uniform vec2 charlie = vec2(-.48,.7);
@@ -38,13 +32,19 @@ varying float lamp;
 varying float texture_mark;
 
 void vertex() {
-    gesture(VERTEX,NORMAL);
     pos = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
     if (leaves) {
         VERTEX.x += sin(phase*1.1+pos.z*3.2+pos.x)*.023;
         VERTEX.y += sin(phase*1.8+pos.x*3.7+pos.z*2.)*.02;
     }
     wn = MODEL_NORMAL_MATRIX * NORMAL;
+}
+
+float speck(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float strand(vec2 p) {
+    vec2 i=floor(p), f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(speck(i),speck(i+vec2(1.,0.)),f.x),mix(speck(i+vec2(0.,1.)),speck(i+vec2(1.,1.)),f.x),f.y)-.5;
 }
 
 float oval(vec2 p, vec2 r) {
@@ -58,7 +58,10 @@ void fragment() {
     texture_mark = 0.;
     lamp = 0.;
     ALBEDO = vec3(1.);
-    if (!actor) {
+    if (actor) {
+        // Tufts lie along the coat and break up the edge of each highlight.
+        if (!detail) texture_mark = COLOR.a*(.75*strand(UV*vec2(21.,4.5))+.45*strand(UV*vec2(47.,8.)+9.));
+    } else {
         // Project two independent scales of tooth and broken strokes.
         vec3 axis=abs(wn);
         vec2 uv=axis.y>.66 ? pos.xz : vec2(axis.z>axis.x?pos.x:pos.z, pos.y);
@@ -76,24 +79,18 @@ void fragment() {
         cast = 1.-shade*cover*(.19+.54*breakup+.28*patch);
         if(pavement) {
             ao = texture(contacts,pos.xz*.05+.5).r;
-            if(walking) {
-                vec2 p=pos.xz-charlie;
-                vec2 dir=body_shadow.xy;
-                ao += oval(vec2(dot(p,dir),dot(p,dir.yx*vec2(-1.,1.))),vec2(.912,.385))*body_shadow.z;
-                for (int i=0;i<4;++i) {
-                    ao+=oval(pos.xz-feet[i].xy,vec2(.182,.167))*feet[i].z;
-                }
-                if(vignette==1) {
-                    ao+=oval(pos.xz-vec2(-4.292,1.701),vec2(.479,.479));
-                    ao+=oval(pos.xz-vec2(-5.06,1.109),vec2(.89,.403));
-                }
-                if(vignette==2) ao+=oval(pos.xz-vec2(2.66,1.65),vec2(1.,.48));
-                if(vignette==3) ao+=oval(pos.xz-vec2(4.434,1.847),vec2(1.755,1.01));
-            } else {
-                ao += oval(pos.xz-charlie,vec2(.637,.443))*.86;
-                ao += oval(pos.xz-charlie-vec2(-.754,-.354),vec2(.47,.235))*.53;
+            vec2 p=pos.xz-charlie;
+            vec2 dir=body_shadow.xy;
+            ao += oval(vec2(dot(p,dir),dot(p,dir.yx*vec2(-1.,1.))),body_size)*body_shadow.z;
+            for (int i=0;i<4;++i) {
+                ao+=oval(pos.xz-feet[i].xy,vec2(.182,.167))*feet[i].z;
             }
-            if (napping) ao += oval(pos.xz-vec2(-.616,1.231),vec2(1.354,.63));
+            if(vignette==1) {
+                ao+=oval(pos.xz-vec2(-4.292,1.701),vec2(.479,.479));
+                ao+=oval(pos.xz-vec2(-5.06,1.109),vec2(.89,.403));
+            }
+            if(vignette==2) ao+=oval(pos.xz-vec2(2.66,1.65),vec2(1.,.48));
+            if(vignette==3) ao+=oval(pos.xz-vec2(4.434,1.847),vec2(1.755,1.01));
             ao += oval(pos.xz-tin,vec2(.579,.54))*.935;
         } else {
             ao = .35*(1.-smoothstep(.0,.53,pos.y));
@@ -119,18 +116,11 @@ void light() {
     float sun = mix(lighting,band*ATTENUATION,.48*steps)*clamp(cast,0.,1.);
     vec3 c=pigment;
     float edge = 1.-smoothstep(.1,.39,facing);
-    if (actor) {
+    if (actor && !detail) {
+        c = coat_tone(c,n,facing,texture_mark,ATTENUATION,wn.y);
+    } else if (actor) {
         float cel = .58*smoothstep(-.19,-.15,n) + .42*smoothstep(.58,.61,n);
-        float lum=mix(clamp(n*.75+.38,0.,1.),cel,steps);
-        if (detail) {lum = .77+.23*lum;}
-        c *= mix(vec3(.66,.63,.79),vec3(1.12,1.07,1.08),lum);
-        if (!detail){
-            c+=vec3(.23,.141,.076)*edge*smoothstep(.0,.61,n);
-            c = mix(c,c*vec3(.65,.67,.97) + (vec3(.024,.043,.104)+edge*vec3(.128,.245,.28))*lum,evening);
-            c+=vec3(.061,.026,.024)*wash;
-            c+=dawn*(vec3(.022,.012,.048)+edge*vec3(.27,.104,.053)*smoothstep(-.16,.46,n));
-            c+=vec3(.24,.124,.027)*evening*edge*smoothstep(.14,.62,wn.y);
-        }
+        c *= mix(vec3(.66,.63,.79),vec3(1.12,1.07,1.08),.77+.23*mix(clamp(n*.75+.38,0.,1.),cel,steps));
     } else {
         vec3 cool = c*vec3(.61,.594,.726)+vec3(.078,.058,.105);
         vec3 warm = c*vec3(1.126,1.044,.886)+vec3(.084,.066,.042);

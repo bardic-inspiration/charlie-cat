@@ -51,9 +51,6 @@ func _draw() -> void:
                 var a := j*PI*.5+k*.195
                 arc.append(camera.unproject_position(aim+radius*Vector3(cos(a),0,sin(a))))
             draw_polyline(arc,Color("ffe18f"),maxf(unit*.025,1.5),true)
-    if mode==2:
-        _dust(story_time-3.171,Vector3(-1.601,.048,2.573),unit)
-        _dust(story_time-3.831,Vector3(1.261,.041,3.796),unit)
     if leaping:
         _dust(leap_age,Vector3(takeoff.x,.057,takeoff.y),unit*(.56+.59*energy))
         _dust(leap_age-flight,Vector3(landing.x,.984 if mode==3 else .045,landing.y),unit*(.41+.63*energy))

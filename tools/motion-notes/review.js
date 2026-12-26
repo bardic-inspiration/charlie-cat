@@ -25,10 +25,10 @@ const Review = (() => {
       ["Trot", 168, "_stroll", 0, .575], ["Pounce", 168, "_hunt", 2.612, .709, "_butterfly"]
     ]),
     reel("studies/Charlie.mp4", "Portrait reel", 24, [
-      ["Dawn", 81, "_acting", .24], ["Day", 78, "_acting", 6.332],
-      ["Can", 74, "_acting", .15], ["Box", 54, "_acting", .448],
-      ["Stretch", 114, "_acting", .13], ["Dusk", 68, "_acting", 4.041],
-      ["Alley", 49, "_acting", .3]
+      ["Dawn", 81, "seat", .94], ["Day", 78, "seat", 7.6, 1, "_wash"],
+      ["Can", 74, "seat", .15, 1, "_swat"], ["Box", 54, "box", .9],
+      ["Stretch", 114, "nap", 1.1], ["Dusk", 68, "seat", 3.95],
+      ["Alley", 49, "seat", .3]
     ]),
     reel("studies/Leap-study.mp4", "Leap study", 48, [
       ["Alley leap", 120, "_bound", 0, 1, "_launch"],
@@ -49,7 +49,7 @@ const Review = (() => {
     };
     if (shot.method) {
       const portrait = source === builtins[2];
-      const actor = portrait ? "game/alley.gd" : "game/rounds.gd";
+      const actor = portrait ? "game/cat_idle.gd" : "game/rounds.gd";
       result.godot = {
         script: actor, functions: [shot.method, shot.prop].filter(Boolean),
         clock: portrait ? "phase" : "rounds.time",
@@ -59,7 +59,7 @@ const Review = (() => {
       if (shot.name === "Can") result.godot.gag_seconds = times.map(round);
       if (source === builtins[1]) {
         result.godot.capture = "game/stride_study.gd";
-        result.comparison = "left = previous (dd24f2c), right = revised";
+        result.comparison = "left = previous (a40e949), right = revised";
       }
       if (source === builtins[3]) {
         result.godot.capture = "game/leap_study.gd";

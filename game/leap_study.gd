@@ -1,6 +1,7 @@
 extends SceneTree
 ## Synchronize the two approaches at hind-paw release. The last cut
 ## samples the same pose clock at 40% speed for closer leg inspection.
+## --walk or --run captures one side, so the two can render together.
 var lab
 
 func _initialize() -> void:
@@ -26,7 +27,9 @@ func run() -> void:
     tag.add_theme_stylebox_override("normal",box)
     root.add_child(tag)
     var r=lab.rounds
+    var args := OS.get_cmdline_user_args()
     for running in [false,true]:
+        if ("--walk" if running else "--run") in args: continue
         var label := "Run" if running else "Walk"
         var pace: float=r.RUN_SPEED if running else r.WALK_SPEED
         var folder := ProjectSettings.globalize_path("res://../studies/.frames/"+label+"/")
@@ -38,24 +41,23 @@ func run() -> void:
             tag.text=label.to_upper()+"    /    "+["ALLEY","FRESH FISH","FRESH FISH    0.4×"][shot]
             r.choose(0 if shot==0 else 3,pace)
             var release := 1.29
-            var press := release-(.17 if running else .346)
+            var press := release-(.33 if running else .46)
+            if shot==0:
+                # Up to the press he follows a line, in step with the other half.
+                var stride: float=r.TROT_STRIDE if running else r.WALK_STRIDE
+                r.fast=1. if running else .0
+                r.cadence=pace/stride
+                r.course=func(step: float) -> Vector3:
+                    return Vector3(-.536-pace*press+step*stride,2.79,PI*.5)
             for i in range(-5,count):
                 var t := maxf(i,0.)/48.
                 if shot==2: t=1.027+.4*t
-                if shot==0 and not r.leap_active and t<=press+.021:
-                    r.manual=true
-                    r.heading=PI*.5
-                    r.speed=pace
-                    r.weight=1.
-                    r.fast=1. if running else .0
-                    var run := minf(press,t)
-                    r.place=Vector2(-.536+pace*(run-press),2.79)
-                    r.steps=.034+pace*run/(r.TROT_STRIDE if running else r.WALK_STRIDE)
-                    if t>=press:
-                        r.time=press
-                        if not r.leap():
-                            quit(1)
-                            return
+                if shot==0 and not r.manual and t>=press:
+                    r.sample(press,0.)
+                    r._take_over()
+                    if not r.leap():
+                        quit(1)
+                        return
                 r.time=t
                 lab.phase=t
                 lab._process(0.)
