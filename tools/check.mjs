@@ -56,6 +56,7 @@ const checks = [
   }],
   ['Alley', afterImport(() => game('check.gd', '--resolution', '844x390'))],
   ['Places', afterImport(() => game('check_places.gd', '--resolution', '844x390'))],
+  ['Cast', afterImport(() => game('check_cast.gd', '--headless'))],
 ];
 
 const results = await Promise.all(checks.map(async ([name, check]) => ({ name, ...(await check()) })));
