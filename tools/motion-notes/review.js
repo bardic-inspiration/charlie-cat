@@ -59,7 +59,7 @@ const Review = (() => {
       if (shot.name === "Can") result.godot.gag_seconds = times.map(round);
       if (source === builtins[1]) {
         result.godot.capture = "game/stride_study.gd";
-        result.comparison = "left = previous (dd24f2c), right = revised";
+        result.comparison = "left = previous (1764f0e), right = revised";
       }
       if (source === builtins[3]) {
         result.godot.capture = "game/leap_study.gd";

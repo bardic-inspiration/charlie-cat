@@ -5,6 +5,7 @@ var bind_point := PackedVector3Array()
 var rotation := PackedVector4Array()
 var length := PackedFloat64Array()
 var pose := PackedVector3Array()
+var hind_fold: float
 
 func _init(markers: Dictionary, names: Array) -> void:
     for name: String in names:
@@ -15,6 +16,24 @@ func _init(markers: Dictionary, names: Array) -> void:
             length.append(bind_point[-1].distance_to(bind_point[-2]) if j else 0.)
     rotation.resize(16)
     pose.resize(16)
+    var knee := (bind_point[11]-bind_point[10]).angle_to(bind_point[9]-bind_point[10])
+    var hock := (bind_point[10]-bind_point[9]).angle_to(bind_point[8]-bind_point[9])
+    hind_fold=hock-knee
+
+# In the leg's plane the knee and hock open together. Find the angle
+# of the rear foot that keeps their difference close to the standing one.
+func _hock(reach: float, foot: float, shin: float, thigh: float, limit: float) -> float:
+    var lo := -minf(limit,1.32)
+    var hi := 0.
+    for j in 10:
+        var a := (hi+lo)*.5
+        var d := sqrt(reach*reach+foot*foot-2.*reach*foot*cos(a))
+        var knee := acos(clampf((shin*shin+thigh*thigh-d*d)/(2.*shin*thigh),-1.,1.))
+        var bend := acos(clampf((d*d+shin*shin-thigh*thigh)/(2.*d*shin),-1.,1.))
+        var hock := PI+a-atan2(-foot*sin(a),reach-foot*cos(a))-bend
+        if hock-knee>hind_fold: hi=a
+        else: lo=a
+    return (lo+hi)*.5
 
 func solve(i: int, socket_motion: Vector3, toe: Vector3, roll: float, tuck: float, gait: PackedVector4Array) -> void:
     var k := 4*i
@@ -36,16 +55,19 @@ func solve(i: int, socket_motion: Vector3, toe: Vector3, roll: float, tuck: floa
         reach=limit
     var forward := Vector3.RIGHT.cross(axis).normalized()
     var flex := smoothstep(.02,.42,limit-reach)
-    var angle := -.175+.51*flex+.46*tuck
-    if not front:
-        # In deep flexion lower the hock toward the paving, even when
-        # the pelvis is already moving forward over the toes.
-        var squat := 1.-smoothstep(.54,.93,reach)
-        angle=-.29-.29*flex-.095*tuck-.16*squat
-        angle=lerpf(angle,-.55,smoothstep(.025,.185,.656-reach))
     # Bound the metapodial angle by the remaining two links' reach.
     var span := upper+lower-.005
     var max_angle := acos(clampf((reach*reach+distal*distal-span*span)/(2.*reach*distal),-1.,1.))
+    # On the way forward the wrist folds independently of the pad.
+    # Leave some flex in a loaded forearm even after the toes open.
+    var angle := -.17-.38*atan2(axis.z,axis.y)+tuck
+    if not front:
+        angle=_hock(reach,distal,lower,upper,max_angle)+tuck
+        # In a deep gather the lifted heel can run into the thigh. Lower
+        # it just enough to leave space for the folded knee.
+        var folded := upper*upper+lower*lower-2.*upper*lower*cos(deg_to_rad(37.))
+        var min_angle := acos(clampf((reach*reach+distal*distal-folded)/(2.*reach*distal),-1.,1.))
+        angle=minf(angle,-min_angle)
     angle=clampf(angle,-max_angle,max_angle)
     var ankle := pad+distal*(axis*cos(angle)+forward*sin(angle))
     var line := socket-ankle
