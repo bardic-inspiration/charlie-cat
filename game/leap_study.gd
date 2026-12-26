@@ -52,7 +52,7 @@ func run() -> void:
                     r.place=Vector2(-.536+pace*(run-press),2.79)
                     r.steps=.034+pace*run/(r.TROT_STRIDE if running else r.WALK_STRIDE)
                     if t>=press:
-                        r.time=press
+                        r.sample(press,0.)
                         if not r.leap():
                             quit(1)
                             return

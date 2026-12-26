@@ -115,7 +115,7 @@ func check_patrol(r) -> void:
             var foot: Vector3=r.foot_positions[i]
             var pos := Vector2(foot.x,foot.y)
             var phase := fposmod(r.steps+.5*(i%2)+(r.REAR_LEAD if i>=2 else 0.),1.)
-            if phase>.546: prints.erase(i)
+            if phase>r._stance(i<2): prints.erase(i)
             elif not prints.has(i): prints[i]=pos
             else: max_drift=maxf(max_drift,pos.distance_to(prints[i]))
             if last.has(i): max_speed=maxf(max_speed,120.*pos.distance_to(last[i]))
@@ -123,6 +123,83 @@ func check_patrol(r) -> void:
             for j in i: gap=minf(gap,pos.distance_to(last[j]))
     check(max_drift<.001,"All four paws hold their prints through both patrol turns")
     check(max_speed<8. and gap>.29,"Paws clear each other without snapping into stance")
+
+func check_weight_transfer(r) -> void:
+    r.choose(0)
+    r.manual=true
+    r.heading=PI*.5
+    r.speed=r.WALK_SPEED
+    r.weight=1.
+    var support := 0
+    var blade := 0.
+    var late_wrist := 0.
+    var early_wrist := 0.
+    for frame in 100:
+        r.steps=frame*.01
+        r.place=Vector2(-2.+r.steps*r.WALK_STRIDE,2.82)
+        r.sample(r.steps*r.WALK_STRIDE/r.speed,0.)
+        var feet := 0
+        for i in 4:
+            if r.gait[4*i].y<.001: feet+=1
+        if feet==3: support+=1
+        var joints: PackedVector3Array=r.legs.pose
+        if frame==30: blade=joints[3].y-joints[7].y
+        var wrist := (joints[1]-joints[0]).angle_to(joints[2]-joints[1])
+        if frame==75: early_wrist=wrist
+        if frame==94: late_wrist=wrist
+    check(support>=35 and support<=55,"Three paws support the walk for part of each step (%d%%)"%support)
+    check(blade>.065,"Loaded shoulder blade rises above its partner (%.3f)"%blade)
+    check(early_wrist>late_wrist+.55,"Wrist folds in early swing and opens before contact")
+
+func check_steering(r) -> void:
+    var handoff := 0.
+    var jump_cut := 0.
+    for frame in 100:
+        r.choose(0)
+        r.sample(.1*frame,0.)
+        var before: PackedVector3Array=r.legs.pose.duplicate()
+        r.direct(Vector2(2.,2.5))
+        r.sample(.1*frame+.001,.001)
+        for i in 4:
+            handoff=maxf(handoff,before[4*i].distance_to(r.legs.pose[4*i]))
+        r.choose(0)
+        r.manual=true
+        r.heading=PI*.5
+        r.place=Vector2(-2.,2.6)
+        r.speed=r.RUN_SPEED
+        r.weight=1.
+        r.fast=1.
+        r.steps=frame*.01
+        r.sample(.2,0.)
+        before=r.legs.pose.duplicate()
+        r.leap()
+        r.sample(.2,0.)
+        for i in 16:
+            jump_cut=maxf(jump_cut,before[i].distance_to(r.legs.pose[i]))
+    check(handoff<.025,"Taking over the patrol keeps each paw in mid-step (%.4f)"%handoff)
+    check(jump_cut<.001,"Jump inherits the trotting leg pose at every phase (%.4f)"%jump_cut)
+    r.choose(0)
+    r.sample(.75,0.)
+    var planted := {}
+    var drift := 0.
+    var gap := INF
+    var last: PackedVector3Array=r.foot_positions.duplicate()
+    var quickest := 0.
+    for goal in [Vector2(3.,3.6),Vector2(-1.,2.),Vector2(-4.,2.55),Vector2(1.,3.)]:
+        r.direct(goal)
+        for frame in 360:
+            r.sample(r.time+1./60.,1./60.)
+            for i in 4:
+                var foot: Vector3=r.foot_positions[i]
+                var at := Vector2(foot.x,foot.y)
+                if r.swinging[i]>=0.: planted.erase(i)
+                elif not planted.has(i): planted[i]=at
+                else: drift=maxf(drift,at.distance_to(planted[i]))
+                quickest=maxf(quickest,60.*at.distance_to(Vector2(last[i].x,last[i].y)))
+                last[i]=foot
+                for j in i: gap=minf(gap,at.distance_to(Vector2(last[j].x,last[j].y)))
+    check(drift<.004,"Steered paws hold their prints across reversals (%.4f)"%drift)
+    check(gap>.19 and quickest<12.,"Paws step around each other through a pivot (%.3f, %.2f)"%[gap,quickest])
 
 func check_performances(r) -> void:
     var coat: ShaderMaterial=lab.posing.CatRibs[0]
@@ -169,6 +246,9 @@ func check_leaps(r) -> void:
     var min_angle := PI
     var rotations_ok := true
     var contacts_ok := true
+    var span := 0.
+    var landing_drift := 0.
+    var land_in_order := true
     for shot in [0,1,2,3]:
         for pace in [r.WALK_SPEED,2.49,r.RUN_SPEED]:
             if shot in [1,2] and pace!=r.WALK_SPEED: continue
@@ -187,12 +267,27 @@ func check_leaps(r) -> void:
                 main_key(KEY_J)
                 check(r.leap_active and not r.leap(),"Jump commits once at speed %.2f"%pace)
             var last := PackedVector4Array()
+            var landed := {}
             for frame in (181 if shot==0 else 884):
                 r.sample(frame/120.,0.)
                 peak=maxf(peak,r.rise)
                 twist=maxf(twist,absf(r.bank))
                 var joints: PackedVector3Array=r.legs.pose
                 var turns: PackedVector4Array=r.legs.rotation
+                var skin: ShaderMaterial=lab.posing.CatRibs[0]
+                var shoulder: Vector3=skin.get_shader_parameter("chest")
+                var hip: Vector3=skin.get_shader_parameter("pelvis")
+                span=maxf(span,(Vector3(0.,0.,1.05)+shoulder-hip).length())
+                if shot in [0,2,3] and r.leap_age>=r.flight:
+                    for i in 4:
+                        var pad: Vector3=r.rig.to_global(joints[4*i])
+                        if pad.y>.121+r.jump.height: continue
+                        if not landed.has(i):
+                            landed[i]=pad
+                            if i>=2:
+                                var delay: float=r.leap_age-r.flight
+                                land_in_order=land_in_order and landed.has(0) and landed.has(1) and delay>.09 and delay<.18
+                        landing_drift=maxf(landing_drift,pad.distance_to(landed[i]))
                 for i in 16:
                     if i%4!=0:
                         var measured := joints[i].distance_to(joints[i-1])
@@ -204,6 +299,8 @@ func check_leaps(r) -> void:
                     rotations_ok=rotations_ok and turns[i].is_normalized() and joints[i].is_finite()
                     if frame>0: rotations_ok=rotations_ok and absf(turns[i].dot(last[i]))>.988
                 last=turns.duplicate()
+            if shot in [0,2,3]:
+                check(landed.size()==4,"All four paws finish the landing")
             if shot==0:
                 var distance := start.distance_to(r.place)
                 check(distance>previous_range and peak>previous_height and not r.leap_active and r.rise==0.,"Increasing range and height with grounded recovery")
@@ -215,6 +312,9 @@ func check_leaps(r) -> void:
                 check(twist<.01 if pace==r.WALK_SPEED else twist>.22,"Shoulder counter-rotation follows approach speed")
     check(worst<.00001 and min_angle>deg_to_rad(31.),"Fixed bone lengths and clearance at maximum flexion")
     check(rotations_ok and contacts_ok,"Continuous bone rotations and pads above the paving")
+    check(span<1.13,"Back keeps its length through a reach (%.3f)"%span)
+    check(land_in_order,"Forelegs take the landing before the hips")
+    check(landing_drift<.004,"Landed paws stay on their marks (%.4f)"%landing_drift)
     check(lab.posing.CatRibs[0].get_shader_parameter("bone_rotation")==lab.posing.CatRibs[1].get_shader_parameter("bone_rotation"),"Same bone rotations in ink and paint")
     r.choose(0)
     r.manual=true
@@ -361,6 +461,8 @@ func run() -> void:
     check(r.speed==0. and r.weight<.001,"Return to standing")
     check_stride(r)
     check_patrol(r)
+    check_weight_transfer(r)
+    check_steering(r)
     check_performances(r)
     check_leaps(r)
     var original: float=lab.looks[0].evening

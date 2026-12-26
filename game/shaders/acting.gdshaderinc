@@ -25,13 +25,24 @@ uniform vec3 cheek_l;
 uniform vec3 cheek_r;
 
 vec3 spine_offset(vec3 p) {
-    float u = smoothstep(-.61,.55,p.z);
-    float middle = 1.-smoothstep(.0,.66,abs(p.z+.019));
+    // Turn each cross section with the tangent to the back. This keeps
+    // the chest round when the hindquarters are high over a landing.
+    float u = clamp((p.z+.552)/1.05,0.,1.);
+    float middle = 4.*u*(1.-u);
     vec3 move = mix(pelvis,chest,u) + middle*lumbar;
+    vec3 along = normalize(vec3(0.,0.,1.05)+chest-pelvis+(4.-8.*u)*lumbar);
+    vec3 radial = vec3(p.x,p.y-1.065,0.);
+    vec3 axis = vec3(-along.y,along.x,0.);
+    vec3 arc = cross(axis,radial);
+    move += (arc+cross(axis,arc)/(1.+along.z))*smoothstep(.48,1.04,p.y);
     float side = clamp(p.x*3.1,-1.,1.);
     vec2 roll = mix(saddle.yw,saddle.xz,u);
     float upper = smoothstep(.65,1.33,p.y);
     move.yz += side*roll*vec2(.54+.46*upper,upper);
+    // Carry the shoulder blade under the soft coat, blending away from
+    // the leg socket towards the centre of the back and the collar.
+    float blade = (1.-smoothstep(.0,.39,abs(p.z-.47)))*upper;
+    move.y += side*saddle.x*.66*blade;
     return move;
 }
 
