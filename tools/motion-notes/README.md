@@ -6,12 +6,12 @@ Open [index.html](index.html) in Chrome or Edge, or double-click [Review Charlie
 
 Choose **Cast gallery** on the desk to open [gallery.html](gallery.html) in a new tab. On wide displays the gallery opens in **Compact** so you can see the cast together. Choose **Large cards** for more detail. Visible loops play silently unless your system requests reduced motion. Pause or play the whole grid or use the button on a single portrait.
 
-1. Open a portrait to enlarge the loop, scrub the video and compare the performance with the character description.
+1. The gallery opens on **Pass 2**. Switch between **Pass 1** and **Pass 2** on the grid or in a portrait. Pause and scrub the enlarged loop to compare a particular moment. Switching passes keeps the playhead in place.
 2. Score aesthetic style, character / personality fit and animation independently. The scale runs from **1** (rethink) through **2** (revise), **3** (refine) and **4** (nearly there) to **5** (keep). Choose an active score again to clear it. Add specific direction like “Keep the grin. Let the paw settle before the laugh.”
 3. Use **Previous** and **Next** to move through the cast. Close with **Esc** or the × to compare scores on the grid. The progress bar counts characters with all three ratings.
 4. **Copy prompt** and **Export .txt** give you the same follow-up request, including clip paths, descriptions, ratings and direction. Partial ratings and notes alone count for export. Untouched characters and empty scores stay out. Paste the text into the next conversation with access to the repo or attach the referenced clips.
 
-The gallery saves edits as you work in a separate local review for this browser profile and page. Use one gallery tab at a time. Browser storage can be cleared or unavailable, so export before leaving. The text is for handoff. The desk's JSON import and export apply only to frame notes.
+The gallery saves scores and notes separately for each pass in this browser profile. Progress and exports cover the selected pass only. Use one gallery tab at a time. Browser storage can be cleared or unavailable, so export before leaving. The text is for handoff. The desk's JSON import and export apply only to frame notes.
 
 ## Try a frame review
 

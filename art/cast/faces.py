@@ -2,16 +2,20 @@
 
 
 def mask(p, size, paint, rot=(-.14, 0, 0), cheek=.13, eyes=(.206, .057, .153, .153),
-         brow=INK, slant=.0, ear=None):
+         brow=INK, slant=.0, ear=None, scale=(1,1,1), curve=.4, jaw=0., arch=.022):
     pivot = part('Head', p, rot=rot, empty=True)
+    pivot.scale = scale
     w, d, h = size
     n = 132 if callable(paint) else 60
     rings, colors = [], []
 
     def section(z):
         v = max(-.9999, min(.9999, z/h))
-        radius = (1-v*v)**.46
-        return w*radius*(1-cheek*v), d*radius
+        # A shallow exponent squares off the crown. Recess the temples
+        # separately from the jaw so profiles also differ in three-quarter view.
+        radius = (1-v*v)**curve
+        plane = np.interp(v, [-1,-.52,-.24,.11,.53,1],[-.29,.35,.52,-.46,.05,.0])
+        return w*radius*(1-cheek*v+jaw*plane), d*radius
 
     def skin(x, z):
         width, depth = section(z)
@@ -49,12 +53,12 @@ def mask(p, size, paint, rot=(-.14, 0, 0), cheek=.13, eyes=(.206, .057, .153, .1
         mesh(points, faces, iris, True)
         if brow:
             part('Brow'+side(s), parent=pivot)
-            arch = []
-            for t, offset in [(-.67, 0), (-.16, .023), (.38, .02), (.78, 0)]:
+            path = []
+            for t, offset in [(-.92, 0), (-.21, .76), (.37, 1.), (1.03, -.11)]:
                 x = (cx+t*rx)*s
-                z = cz+rz+.035+offset+slant*t+.01*s
-                arch.append((x, skin(x, z)-.017, z))
-            tube(arch, [.004, .022, .017, .002], brow, 9, 4)
+                z = cz+rz*.75+.026+offset*arch+slant*t+.015*s
+                path.append((x, skin(x, z)-.017, z))
+            tube(path, [.009, .026, .019, .002], brow, 9, 4)
         if ear:
             ear(pivot, s)
     return pivot
@@ -72,27 +76,44 @@ def pinna(head, s, fur, height=.44, spread=.16, pink='f69a88'):
     tuft((s*.015,-.159,.02),s*.116,.087,.038,fur)
 
 
-def muzzle(head, cream=CREAM, nose=INK, reach=.0, width=1., smile=.01, whiskers=False, laugh=False):
-    part('Face', (0, -.412, -.115), head)
-    y = -.09-reach
-    egg((0,-.018,-.132),(.156,.075+reach,.081),cream)
-    if laugh:
-        egg((0,y+.013,-.127),(.145,.033,.093),'572235')
-        egg((0,y-.012,-.167),(.095,.015,.043),'f7847a')
+def muzzle(head, cream=CREAM, nose=INK, reach=0., width=1., curl=.03, whiskers=False, laugh=False):
+    """One crooked mouth seam across the pads. A longer bridge gives the fox a profile."""
+    face = part('Face', (0,-.401,-.106), head)
+    y = -.115-reach
+    egg((.015,-.029,-.143),(.174*width,.091+reach,.083),cream)
     for s in sides:
-        egg((s*.104*width, .005, -.046),(.148*width,.1+reach,.099),cream,(0,.085*s,s*.2))
-        for x,z in ((.139,-.036),(.188,-.052),(.144,-.071)):
-            dot((s*x*width, y+.013+(x-.139)*.53, z), .009,'9f6258')
+        egg((s*.105*width,-.01,-.04),(.166*width,.112+reach,.102),cream,(0,.11*s,s*.179))
+        for x,z in [(.153,-.036),(.194,-.063),(.139,-.077)]:
+            dot((x*width*s,y+.002+(x-.153)*.44,z), .009,'99594a')
         if whiskers:
             for j in range(3):
-                tube([(s*.184,y+.037,-.042-j*.02),(s*.383,y+.01,-.012-j*.062),
-                      (s*(.713-.061*j),y+.05,.035-j*.123)], [.005,.006,.001], INK, 7, 4)
-        tube([(0,y-.009,-.079),(s*.078,y-.01,-.109),(s*.151,y+.004,-.099),
-              (s*.211,y+.034,-.082-smile*s)], [.012,.013,.011,.002], INK, 8, 4)
-    line((0,y-.019,-.017),(0,y-.01,-.081),.01,INK)
-    spin((0,y-.008,.006),[(-.047,.008,.012),(-.022,.047,.034),(.018,.082,.044),
-                          (.04,.068,.033),(.046,.034,.021)],nose,24)
-    egg((-.016,y-.049,.027),(.028,.006,.009),'ffcbc1',n=12,m=6)
+                tube([(s*.189,y+.018,-.041-j*.031),(s*.37,y+.027,-.004-j*.066),
+                      (s*(.692-.069*j),y+.103,.071-j*.144)], [.005,.008,.001], INK, 7, 4)
+    if laugh:
+        # Pin the upper lip to the muzzle so the lower jaw can drop on the laugh.
+        part('Laugh',(.018,y-.022,-.094),face)
+        for a,b,c,depth in [(0,1,'421e2c',0),(.075,.322,CREAM,-.005),(.696,.947,'cb6856',-.007)]:
+            points, faces = [], []
+            for i in range(25):
+                u = i/12-1
+                for t in (a,b):
+                    points.append((.211*u,depth+.044*u*u,.032*u+.011*u*u-.143*t*(1-u*u)))
+                if i: faces.append((2*i-2,2*i-1,2*i+1,2*i))
+            mesh(points,faces,c)
+        part('Bridge',parent=face)
+    else:
+        # Wrap the ends of the line around the cheeks on longer snouts.
+        edge = y+.041+reach*.49
+        tube([(-.156*width,y+.018,-.116),(-.029,y-.013,-.098),
+              (.076*width,y-.018,-.118),(.156*width,y+.009,-.119+curl*.57),
+              (.211*width,edge,-.105+curl)], [.003,.013,.015,.014,.004],INK,9,4)
+        if curl>.015:
+            tube([(.157*width,y+.022,-.132+curl),(.201*width,edge-.014,-.103+curl),
+                  (.236*width,edge+.036,-.112+curl)], [.001,.012,.002],INK,8,3)
+    line((0,y-.026,-.022),(-.012,y-.019,-.098),.009,INK)
+    spin((0,y-.012,.007),[(-.051,.012,.019),(-.026,.055,.035),(.016,.096,.047),
+                          (.045,.081,.029),(.048,.052,.016)],nose,24)
+    egg((-.018,y-.052,.028),(.032,.006,.006),'b07873',n=12,m=6)
 
 
 def cheeks(head, coat, size=.16, dx=.232):
@@ -109,18 +130,20 @@ def bib(z, w, color, trim):
     loop(0,0,-.048,w,.009,trim,32)
 
 
-def seated(coat, chest, socks, height=1., width=1., lifted=(), feet=True):
+def seated(coat, chest, socks, height=1., width=1., lifted=(), feet=True, shoulder=1., stance=.183):
     # The hindquarters take the weight. Lifted forelegs are authored with their props.
     trunk = part('Coat')
     trunk.scale = (width,1,height)
     spin(O,[(.052,.211,.18,0,.27),(.102,.328,.303,0,.31),(.245,.393,.419,0,.269),
-            (.49,.402,.444,0,.193),(.742,.369,.44,0,.047),(.914,.344,.386,0,-.053),
+            (.49,.402,.444,0,.193),(.742,.369*shoulder,.44,0,.047),(.914,.344*shoulder,.386,0,-.053),
             (1.086,.288,.306,0,-.098),(1.21,.21,.216,0,-.102)],coat,32)
     for s in sides:
         egg((s*.335,.211,.315),(.218,.305,.29),coat,(.5,0,0))
     if chest:
-        egg((0,-.243,.691),(.244,.186,.41),chest,(-.244,0,0))
-        tuft((0,-.367,.767),.055,-.26,.126,chest)
+        spin(O,[(.318,.036,.044,0,-.23),(.45,.148,.101,0,-.239),
+                (.712,.237,.161,0,-.262),(.847,.221,.18,0,-.285),
+                (.945,.178,.151,0,-.314),(1.024,.128,.117,0,-.285),
+                (1.076,.051,.05,0,-.259)],chest,28)
     for s in sides:
         if feet:
             part('Hind'+side(s))
@@ -128,9 +151,9 @@ def seated(coat, chest, socks, height=1., width=1., lifted=(), feet=True):
         if s in lifted:
             continue
         part('Leg'+side(s))
-        x = s*.183*width
+        x = s*stance*width
         r = .105*width
-        tube([(x*1.19,-.161,.854*height),(x*1.25,-.261,.621*height),
+        tube([(s*.217*width*shoulder,-.161,.854*height),(s*.232*width*shoulder,-.261,.621*height),
               (x*1.14,-.336,.345*height),(x,-.425,.118)],
              [r*1.34,r*1.15,r*.851,r*.95],coat,20,4)
         mitt((x,-.46,0),width,socks,s*.065)

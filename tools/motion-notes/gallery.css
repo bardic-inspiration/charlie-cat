@@ -2,6 +2,9 @@ main { display: block; max-width: 1500px; width: 92%; margin: 32px auto 60px }
 .summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px }
 h1, #name, strong { font: bold 38px/1.1 Georgia, serif; letter-spacing: -.03em; margin: 0 }
 p { margin: 7px 0 0; color: var(--muted) }
+.passes { display: flex; padding: 2px; background: var(--well); border: 1px solid var(--line); border-radius: 9px; margin-right: 8px }
+.passes button { height: 30px }
+.passes button[aria-pressed=true] { background: var(--mint); color: var(--bg) }
 .progress { margin-right: 12px; font-size: 13px; font-variant-numeric: tabular-nums }
 progress { display: block; width: 120px; height: 5px; margin-top: 5px; accent-color: var(--mint); border: none; background: var(--line); border-radius: 4px; overflow: hidden }
 progress::-webkit-progress-bar { background: var(--line) }
@@ -58,6 +61,10 @@ fieldset button[aria-pressed=true]:hover { background: #ffdf9e; color: var(--bg)
   main { margin-top: 20px }
   .summary { margin-bottom: 16px }
   .summary .actions, header .actions { flex-wrap: wrap }
+  .summary .actions { width: 100% }
+  .passes { margin-right: 0 }
+  .passes button { padding-inline: 9px }
+  #position { overflow-wrap: anywhere }
   .progress { margin-right: 4px }
   progress { width: 82px }
   #detail { width: min(480px, 96vw); padding: 8px 14px 14px }
@@ -69,6 +76,10 @@ fieldset button[aria-pressed=true]:hover { background: #ffdf9e; color: var(--bg)
   .footer .actions { margin-left: auto }
 }
 @media (max-width: 490px) {
+  .summary .actions { display: grid; grid-template-columns: 1fr 1fr }
+  .summary .passes button { flex: 1 }
+  .progress { margin: 0 8px }
+  progress { width: 100% }
   #grid.compact .species { display: none }
   #grid.compact strong { font-size: 16px }
   #grid.compact .scores, #grid.compact strong { margin-inline: 6px }

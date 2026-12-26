@@ -4,6 +4,8 @@ Open the [cast gallery](../tools/motion-notes/gallery.html) in Chrome or Edge. I
 
 These are acting studies for the 16 animals alongside Charlie in the [cast table](../charlie-cat-design-brief.md#cast-at-a-glance). Each gets four seconds at 24 fps on the same rooftop. The camera frames each silhouette individually, so the heights in the gallery do not indicate relative size in the neighborhood. The actors live in the portrait study, outside the playable alley.
 
+**Pass 2** uses broad ink lines, smaller eyes with uneven lids and longer muzzles. Tabs wears a loose screen-printed tee with a cassette player clipped to the sleeve. Gino wears a color-block windbreaker and high-tops. TV aerials, fire escapes and water tanks break up the skyline. Switch to **Pass 1** in the gallery to compare the same cast at the same point in a loop.
+
 | [Cass](../studies/cast/cass.mp4) | [Tabs](../studies/cast/tabs.mp4) | [Hugo](../studies/cast/hugo.mp4) | [Esther](../studies/cast/esther.mp4) |
 | --- | --- | --- | --- |
 | ![Cass waves](../studies/cast/cass.jpg) | ![Tabs hears the beat](../studies/cast/tabs.jpg) | ![Hugo opens one eye](../studies/cast/hugo.jpg) | ![Esther tracks the ball](../studies/cast/esther.jpg) |
@@ -18,7 +20,7 @@ These are acting studies for the 16 animals alongside Charlie in the [cast table
 
 * [Cast.blend](../art/Cast.blend) lays the models out in four rows. [cast.py](../art/cast.py) builds them from Charlie’s brushes and exports [Cast.glb](../game/models/Cast.glb) with a separate root at the origin for each character. Choose one root at a time in Godot. Each actor’s name prefixes its parts.
 * [faces.py](../art/cast/faces.py) samples the head surface for the painted mask, eyebrows and curved eye patches. [friends.py](../art/cast/friends.py) builds the cats and dogs, [birds.py](../art/cast/birds.py) builds the crows and owl, and [specialists.py](../art/cast/specialists.py) builds Ralph, Flops, Greta, Cameo and Salazar. [roof.py](../art/cast/roof.py) builds the parapet and skyline.
-* In [cast_study.gd](../game/cast_study.gd), `SHOTS` sets the orthographic size, horizontal center, target height and zero-based poster frame. `portrait()` assigns Charlie’s cel paint and ink, gives each eye its own gaze and lids, and sets the time of day. `pose(t)` starts from the exported transforms and samples the performance at time `t` in seconds. A clip’s frame 48 corresponds to `t = 2`.
+* In [cast_study.gd](../game/cast_study.gd), `SHOTS` sets the orthographic size, horizontal center, target height and zero-based poster frame. `portrait()` assigns Charlie’s cel paint and ink, sets the time of day and controls the gaze and lids through [cast_eyes.gdshader](../game/shaders/cast_eyes.gdshader). The [broadcast shader](../game/shaders/broadcast.gdshader) softens the final image. `pose(t)` starts from the exported transforms and samples the performance at time `t` in seconds. A clip’s frame 48 corresponds to `t = 2`. Most actions hold each pose for two frames. Esther, Steve and Gino move on every frame so the ball, hops and skateboard travel smoothly.
 * For example, Flops’s book travels out toward the camera as he lifts it. Check frame 17 for clearance at the nose, then frame 32 for the peek. For Esther, check the ear and raised paw at frame 38. [check_cast.gd](../game/check_cast.gd) tests framing and loop closure. Inspect contact with other parts by eye.
 
 ## Rebuild
@@ -36,4 +38,4 @@ node tools/check.mjs
 
 To capture just Flops and Esther, append `--only Flops Esther` after the capture command’s `--`, then append `-- Flops Esther` to the encoder command. For posters alone, use `--stills` after the capture command’s `--` and omit encoding. The capture writes posters into [studies/cast](../studies/cast) and 96 frames per actor into the ignored `studies/.frames/cast/` folder. The [encoder](../art/cast_reels.py) assembles the frames into silent H.264 loops beside the posters.
 
-[cast.js](../tools/motion-notes/cast.js) holds the display order, descriptions and media paths. Keep IDs stable across revisions so local scores follow the right character. Export the review before comparing a fresh set of renders.
+[cast.js](../tools/motion-notes/cast.js) holds the display order, descriptions and media paths. Keep IDs stable so local scores follow the right character. The capture writes Pass 2. The [Pass 1 clips and posters](../studies/cast/round-a) stay separate. Export the current review before recapturing.

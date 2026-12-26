@@ -33,9 +33,13 @@
   <div class="summary">
     <div>
       <h1>Cast gallery</h1>
-      <p>Choose a character to rate their style, personality and animation.</p>
+      <p>Choose a character to review. Each pass keeps its own scores and notes.</p>
     </div>
     <div class="actions">
+      <div class="passes" role="group" aria-label="Character designs">
+        <button data-pass="1" aria-pressed="false">Pass 1</button>
+        <button data-pass="2" aria-pressed="true">Pass 2</button>
+      </div>
       <div class="progress">
         <label for="count"></label>
         <progress id="count" value="0"></progress>
@@ -62,7 +66,9 @@
 <dialog id="detail" aria-labelledby="name">
   <div class="row">
     <span id="position" class="mono"></span>
-    <button data-close title="Close review" data-icon="x" autofocus></button>
+    <div class="actions">
+      <button data-close title="Close review" data-icon="x" autofocus></button>
+    </div>
   </div>
   <div class="editor">
     <div>

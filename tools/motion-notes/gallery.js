@@ -1,20 +1,22 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const cast = window.CHARLIE_CAST ?? [];
+const passes = CastReview.passes(window.CHARLIE_CAST ?? []);
+let pass = passes[2], cast = pass.cast;
 const {categories, scale, rated, started, restore, prompt} = CastReview;
 const detail = $("detail"), loop = $("loopVideo");
-const storageKey = "charlie-cast-review-v1";
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let index = 0, toastTimer;
 
 function status(message, warning = false) {
+  pass.message = message;
+  pass.warning = warning;
   $("status").textContent = $("saved").textContent = message;
   $("status").classList.toggle("warn", warning);
 }
 function load() {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
+    const saved = JSON.parse(localStorage.getItem(pass.key));
     if (saved) status("Restored locally");
     return restore(cast, saved);
   } catch {
@@ -24,7 +26,7 @@ function load() {
 }
 function save() {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(reviews));
+    localStorage.setItem(pass.key, JSON.stringify(reviews));
     status("Saved locally");
   } catch {
     status("Storage unavailable · Export to save", true);
@@ -32,7 +34,7 @@ function save() {
   updateCard(cards[index]);
   updateProgress();
 }
-const reviews = load();
+let reviews = pass.reviews = load();
 
 function updateProgress() {
   const entries = Object.values(reviews);
@@ -133,7 +135,34 @@ $("compact").onclick = () => setCompact(!$("grid").classList.contains("compact")
 controls();
 updateProgress();
 
-function show(i) {
+// Both sets have the same running time. Keep the playhead when comparing poses.
+detail.querySelector(".actions").prepend(document.querySelector(".passes").cloneNode(true));
+const selectors = document.querySelectorAll("[data-pass]");
+for (const button of selectors) {
+  button.onclick = () => {
+    const selected = passes[button.dataset.pass];
+    if (selected === pass) return;
+    pass = selected;
+    cast = pass.cast;
+    reviews = pass.reviews ??= load();
+    status(pass.message || "Local review", pass.warning);
+    for (const b of selectors) b.setAttribute("aria-pressed", passes[b.dataset.pass] === pass);
+    cards.forEach((card, i) => {
+      const time = card.video.currentTime;
+      card.person = cast[i];
+      card.video.poster = card.person.poster;
+      card.video.src = card.person.video;
+      if (time) card.video.currentTime = time;
+      updateCard(card);
+      sync(card);
+    });
+    controls();
+    updateProgress();
+    if (detail.open) show(index, loop.currentTime, !loop.paused);
+  };
+}
+
+function show(i, time = 0, playing = !reduced) {
   index = i;
   const person = cast[i], entry = reviews[person.id];
   $("position").textContent = (i + 1) + " / " + cast.length + "  ·  " + person.species;
@@ -178,7 +207,8 @@ function show(i) {
   loop.poster = person.poster;
   loop.src = person.video;
   loop.setAttribute("aria-label", person.name + " · " + person.action);
-  if (!reduced) loop.play().catch(() => {}); // Native controls remain available.
+  if (time) loop.currentTime = time;
+  if (playing) loop.play().catch(() => {}); // Native controls remain available.
 }
 loop.onerror = () => { $("missing").hidden = false; };
 $("previous").onclick = () => show(index - 1);

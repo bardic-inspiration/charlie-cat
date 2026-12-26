@@ -106,6 +106,27 @@ test("each cast entry has a unique ID and its own local poster and loop", () => 
   }
 });
 
+test("the two passes keep separate ratings and link to the reviewed footage", () => {
+  const {statSync} = require("node:fs");
+  const {resolve} = require("node:path");
+  const passes = castReview.passes(roster);
+  assert.equal(passes[1].key, "charlie-cast-review-v1");
+  assert.notEqual(passes[1].key, passes[2].key);
+  assert.deepEqual(passes[2].cast, roster);
+  assert.deepEqual(passes[1].cast.map(p => p.id), roster.map(p => p.id));
+  for (const {id, video, poster} of passes[1].cast) {
+    assert.equal(video, "../../studies/cast/round-a/" + id + ".mp4");
+    assert.equal(poster, "../../studies/cast/round-a/" + id + ".jpg");
+    for (const file of [video, poster]) assert.ok(statSync(resolve(__dirname, file)).size > 0);
+  }
+  const saved = {[passes[1].key]: {cass: {style: 2}}};
+  const render = ({cast, key}) => castReview.prompt(cast, castReview.restore(cast, saved[key]));
+  assert.equal(render(passes[2]), "");
+  saved[passes[2].key] = {cass: {style: 5}};
+  assert.match(render(passes[1]), /round-a\/cass\.mp4[\s\S]*style 2\/5/);
+  assert.match(render(passes[2]), /cast\/cass\.mp4[\s\S]*style 5\/5/);
+});
+
 test("cast scores follow IDs, survive reordering and ignore invalid local values", () => {
   const saved = {
     cass: {style: 1, fit: 5, motion: 3, note: "Hold the wave."},

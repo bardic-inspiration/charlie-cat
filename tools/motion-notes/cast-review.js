@@ -11,6 +11,19 @@ const CastReview = (() => {
   const rated = entry => categories.every(([key]) => entry[key]);
   const started = entry => categories.some(([key]) => entry[key]) || !!entry.note.trim();
 
+  function passes(roster) {
+    const archived = file => file.replace("/cast/", "/cast/round-a/");
+    return {
+      1: {
+        key: "charlie-cast-review-v1",
+        cast: roster.map(person => ({
+          ...person, video: archived(person.video), poster: archived(person.poster)
+        }))
+      },
+      2: {key: "charlie-cast-review-v1-b", cast: roster}
+    };
+  }
+
   function restore(cast, data) {
     return Object.fromEntries(cast.map(({id}) => {
       const saved = data?.[id];
@@ -47,6 +60,6 @@ const CastReview = (() => {
     ].join("\n");
   }
 
-  return {categories, scale, rated, started, restore, prompt};
+  return {categories, scale, rated, started, passes, restore, prompt};
 })();
 if (typeof module !== "undefined") module.exports = CastReview;

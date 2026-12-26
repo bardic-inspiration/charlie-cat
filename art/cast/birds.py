@@ -14,84 +14,96 @@ def wings(width, z, length, dark, plumage, edge):
             tuft((x+s*.067,y-.053,-.191),.055*s,-.198,.079,edge)
 
 
-def talons(x, color):
+def talons(x, color, ankle=.191, hip=.34):
     for s in sides:
         part('Foot'+side(s))
-        tube([(s*x,0,.34),(s*x,.052,.191),(s*x,-.043,.063)],[.045,.034,.028],color)
+        tube([(s*x,0,hip),(s*x,.079,ankle),(s*x,-.043,.063)],[.037,.027,.025],color)
         for n in [-1,0,1]:
             tube([(s*x,-.034,.064),(s*x+n*.046,-.106,.05),(s*x+n*.083,-.212+.034*abs(n),.034),
                   (s*x+n*.104,-.255+.034*abs(n),.012)],[.036,.031,.021,.005],color,10,5)
 
 
-def beak(head, color, lower, length=.36, width=.167):
+def beak(head, color, lower, length=.36, width=.148):
     for sign, name in [(1,'Bill'),(-1,'Chin')]:
         part(name,(0,-.389,-.093),head)
         rings = []
-        for v,r,rise in [(0,.705,.022),(.246,1,.011),(.614,.77,-.013),(.864,.417,-.028),(1,.022,-.064)]:
+        for v,r,rise in [(0,.821,.033),(.154,1,.018),(.59,.699,.001),(.864,.297,-.032),(1,.014,-.081)]:
             row=[]
             for a in np.linspace(0,tau,24,endpoint=False):
                 arc = max(0.,sin(a)*sign)
-                row.append((cos(a)*r*width,-v*length,rise+sign*(.012+arc*r*(.119 if sign>0 else .069))))
+                row.append((cos(a)*r*width,-v*length,rise+sign*(.012+arc*r*(.132 if sign>0 else .067))))
             rings.append(row)
         loft(rings,color if sign>0 else lower)
         if sign>0:
             for s in sides:
-                egg((s*.068,-length*.31,.121),(.017,.033,.008),lower,(.36,s*.31,0),12,6)
+                egg((s*.049,-length*.3,.121),(.014,.032,.01),lower,(.28,s*.29,0),12,6)
+                tube([(s*width*.94,-length*.167,.054),(s*width*.79,-length*.44,.037),
+                      (s*width*.265,-length*.852,-.021)],[.002,.008,.001],'8e8793',7,3)
 
 
-def crow(name, angle, size, plumage, accent, turn, tilt, radius):
+def crow(name, angle, size, plumage, accent, turn, tilt, radius, bill, scale):
     actor(name,angle)
-    dark, feather = '222338','414669'
+    dark, feather = '212335','444963'
     w,h = size
+    # Long shanks, a narrow breastbone and a forward-set neck. The sisters
+    # have distinct profiles even without jewelry.
+    keel = h*.318
     part('Breast')
-    spin(O,[(.217,.111,.119),(.263,w*.71,w*.817),(.448*h,w,w*1.1),
-            (.624*h,w*1.03,w*1.17),(.863*h,w*.862,w*.923),(.994*h,w*.65,w*.66)],plumage,32)
+    spin(O,[(keel,.082,.091,0,.091),(keel+.09,w*.748,w*.978,0,.105),
+            (.56*h,w,w*1.38,0,.08),(.739*h,w*.969,w*1.29,0,-.011),
+            (.821*h,w*.754,w*.967,0,-.079),(.949*h,w*.643,w*.902,0,-.113),
+            (1.057*h,w*.584,w*.67,0,-.13)],plumage,32)
     for s in [-1,0,1]:
-        tuft((s*.123,-w*.854,.766*h),s*.046,-.26+.038*abs(s),.107,feather)
-    part('Tail',(0,.237,.414))
+        tuft((s*w*.27,-w*1.008,.818*h),s*.043,-.191+.041*abs(s),.074,feather)
+    part('Tail',(0,.202,.483*h))
     for i in range(-1,2):
-        tube([O,(i*.15,.298,.018),(i*.191,.515,.108),(i*.24,.624,.146)],
-             [.118,.099,.069,.008],dark,12,4)
-    talons(w*.489,'65434a')
-    wings(w*.932,.844*h,h,dark,plumage,feather)
-    head = mask((0,-.039,1.107*h),(.452,.409,.412),plumage,(-.146,tilt,turn),
-                eyes=(.179,.065,radius,radius*1.067),brow='9c90ac',slant=.015 if name!='Steve' else -.043)
-    beak(head,'4e4760',INK,.391 if name!='Steve' else .332)
+        tube([O,(i*.135,.332,.012),(i*.183,.659,.021),(i*.214,.814,.071)],
+             [.089,.081,.063,.006],dark,12,4)
+    talons(w*.512,'53404a',keel*.6,keel+.154)
+    wings(w*.909,.839*h,h*.839,dark,plumage,feather)
+    head = mask((0,-.171,1.092*h),(.438,.41,.408),plumage,(-.073,tilt,turn),
+                eyes=(.182,.084,radius,radius*.883),brow='8a8091',slant=.023 if name!='Steve' else -.019,
+                curve=.384,scale=scale,cheek=-.06)
+    beak(head,'49445a',INK,bill)
     part('Crest',parent=head)
     for i in range(3):
         x = -.09+i*.083
-        tuft((x,.01,.346),(.074+.057*i)*(-1 if name in ['Steve','Lina'] else 1),
-             [.24,.159,.125][i] if name=='Steve' else [.155,.116,.086][i],.081,plumage)
+        rake = .21 if name in ['Steve','Lina'] else .33
+        tube([(x,.017,.306),(x+.028,rake*.53,.392),(x+.09*i,rake+.102,.369+.089*i)],
+             [.087,.067,.002],plumage,12,4)
     if name=='Steve':
-        part('Treasure',(0,-.733,-.164),head)
+        part('Treasure',(0,-.373-bill,-.164),head)
         ring((0,-.004,-.069),.066,.087,.015,GOLD)
         spin((0,-.005,-.205),[(-.104,.001,.003),(.019,.097,.081),(.068,.069,.06)],
              '43c6cc',7,soft=False)
         dot((-.036,-.068,-.171),.021,CREAM)
     elif name=='Lina':
         part('Flower',parent=head)
-        flower((-.312,-.237,.314),.141,accent)
+        # An enamel brooch with a dark center.
+        flower((-.304,-.24,.251),.112,accent,INK)
         for s in sides:
-            ring((s*.421,-.09,-.141),.06,.081,.013,GOLD)
+            ring((s*.408,-.108,-.158),.087,.117,.016,GOLD)
     elif name=='Meena':
         part('Specs',parent=head)
         for s in sides:
-            ring((s*.196,-.446,.04),.177,.163,.014,accent)
+            ring((s*.196,-.446,.05),.167,.135,.016,accent)
             line((s*.367,-.448,.054),(s*.458,-.031,.063),.014,accent)
         line((-.029,-.445,.052),(.029,-.445,.052),.013,accent)
         part('Treasure',(.393,-.405,.07))
         spin(O,[(-.073,.001,.002),(.019,.112,.095),(.071,.075,.064)],'3ec4cc',7,soft=False)
         dot((-.043,-.076,.033),.018,CREAM)
     else:
-        part('Bow',(.166,-.184,.368),head,(0,.14,-.21))
-        for s in sides:
-            egg((s*.131,0,.024),(.116,.062,.096),accent,(0,-s*.426,0))
-            dot((s*.148,-.06,.04),.021,CREAM)
-        dot((0,-.026,0),.065,'b12e59')
+        part('Bow',(.011,.023,.259),head,(.19,-.107,0))
+        # A knotted bandanna with a bias stripe.
+        spin(O,[(-.069,.419,.389),(-.033,.421,.387),(.037,.381,.347),(.053,.357,.326)],accent,34)
+        tube([(.416*cos(a),.387*sin(a),-.029) for a in np.linspace(0,tau,36)],.012,CREAM)
+        for i in range(2):
+            tuft((.283,-.017,.079),.25-.107*i,.07+.157*i,.089,accent)
+        dot((.294,-.088,.063),.094,'993634')
         part('Pearls')
         for i in range(11):
             a = (i-5)*.222
-            dot((.342*sin(a),-.367*cos(a),.714*h-.11*cos(a)),.035,CREAM)
+            dot((.322*sin(a),-.421*cos(a),.764*h-.128*cos(a)),.027,'d5ac63')
 
 
 def theophilus():
@@ -111,19 +123,20 @@ def theophilus():
     wings(.403,1.025,1.08,bark,toast,'d48747')
     h=mask((0,-.056,1.413),(.615,.461,.497),
            lambda x,z: CREAM if ((abs(x)-.376)/.457)**2+((z-.018)/.78)**2<1. else toast,
-           (-.168,.054,.221),eyes=(.236,.049,.184,.201),brow=bark,slant=.056)
+           (-.083,.018,.24),eyes=(.225,.062,.14,.147),brow='462738',slant=.061,
+           curve=.307,scale=(.93,1,.931),cheek=-.065,arch=.008)
     part('Horns',parent=h)
     for s in sides:
         tuft((s*.382,.004,.238),s*.248,.296,.133,bark)
         tuft((s*.377,-.107,.228),s*.217,.173,.119,toast)
-    beak(h,gold,'ae5131',.243,.098)
-    part('Specs',parent=h)
+    beak(h,gold,'ae5131',.341,.111)
+    part('Specs',(0,.011,-.037),h)
     for s in sides:
         ring((s*.231,-.471,.037),.214,.228,.018,bark)
         ring((s*.231,-.482,.037),.21,.222,.009,GOLD)
         line((s*.44,-.47,.054),(s*.568,0,.08),.016,bark)
     line((-.033,-.47,.049),(.033,-.47,.049),.022,bark)
-    part('Record',(-.361,-.386,.479),rot=(0,.177,-.46))
+    part('Record',(-.362,-.429,.489),rot=(0,.177,-.373))
     drum(O,.348,.039,INK,56,(pi/2,0,0))
     for r in [.201,.238,.277,.289,.326]:
         ring((0,-.022,0),r,r,.004,'554769')
@@ -133,8 +146,8 @@ def theophilus():
     ink([(-.209,.104),(-.11,.236)],-.028,.004,'9c8291')
 
 
-crow('Steve', .294, (.325,.898), '333a60', GOLD, .113, -.169, .161)
-crow('Lina', -.425, (.332,1.059), '3c3051', 'ff735e', -.099, .065, .143)
-crow('Meena', .264, (.39,.958), '24364b', 'f2a64b', -.144, -.006, .136)
-crow('Tina', .413, (.301,.995), '393356', 'f35d87', .152, -.091, .15)
+crow('Steve', .501, (.291,.983), '353950', GOLD, .163, -.154, .124, .447, (.826,.963,.824))
+crow('Lina', -.716, (.249,1.155), '403044', 'd56145', -.061, .043, .111, .559, (.774,1.03,.777))
+crow('Meena', .478, (.341,1.064), '263646', 'dfa04f', -.146, -.016, .114, .471, (.919,1.,.871))
+crow('Tina', .657, (.262,1.038), '36344e', 'ce4947', .136, -.053, .116, .516, (.811,1.,.881))
 theophilus()

@@ -8,9 +8,6 @@ uniform float open = .83;
 uniform float dilation = .81;
 uniform vec2 gaze = vec2(0.);
 uniform float dusk = 0.;
-uniform vec3 iris_low = vec3(1.,.839,.352);
-uniform vec3 iris_high = vec3(.536,.79,.479);
-uniform float pupil_height = .835;
 varying vec2 pt;
 
 void vertex() {
@@ -29,12 +26,12 @@ void fragment() {
     if (y>top+stroke || y<bottom-.02) { discard; }
     float aa = clamp(fwidth(y),.011,.106);
     float fade = smoothstep(-.79,.71,y);
-    vec3 iris = mix(iris_low,iris_high,fade);
+    vec3 iris = mix(vec3(1.,.839,.352),vec3(.536,.79,.479),fade);
     iris += vec3(.132,.103,.056)*(1.-smoothstep(.24,.78,abs(y+.37)));
     iris *= 1.-.22*smoothstep(top-.39,top-.08,y);
     vec2 center = vec2(-.141*side,.011)+gaze;
     vec2 from = p-center;
-    vec2 pupil = from/vec2(.528*dilation,pupil_height);
+    vec2 pupil = from/vec2(.528*dilation,.835);
     float d = length(pupil);
     vec3 black = mix(vec3(.115,.078,.161),vec3(.165,.177,.25),smoothstep(.0,.813,from.y));
     iris = mix(black,iris,smoothstep(.957-aa*.52,.99+aa*.52,d));
