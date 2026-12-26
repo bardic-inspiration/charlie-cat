@@ -35,6 +35,8 @@ header { height: 72px; padding: 0 2.5%; border-bottom: 1px solid var(--line) }
 .cat { width: 36px; height: 36px; color: var(--accent); margin-right: 3px }
 .brand { font-weight: 650; font-size: 20px; letter-spacing: -.6px }
 .brand span { border-left: 1px solid var(--line); padding-left: 18px; margin-left: 10px; font-size: 15px; letter-spacing: 0; color: var(--muted); font-weight: 450 }
+.page-link { display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; text-decoration: none; font-size: 13px; letter-spacing: 0; color: var(--accent); white-space: nowrap }
+.page-link:hover { text-decoration: underline }
 #status { margin-right: 14px }
 #status::before { content: ""; display: inline-block; border-radius: 50%; background: var(--mint); width: 6px; height: 6px; margin-right: 7px; vertical-align: 2px }
 #status.warn::before { background: var(--accent) }
@@ -128,17 +130,20 @@ dd { margin: 0 }
   .transport { height: 53px }
   .timing { margin-top: 2px }
 }
+@media (max-width: 1200px) { .brand span { display: none } }
 @media (max-width: 1050px) {
-  #time, #fps, .brand span { display: none }
+  #time, #fps { display: none }
   main { width: 98%; gap: 10px }
   .controls { padding-inline: 12px }
   .toolbar { padding-inline: 8px }
+}
+@media (max-width: 970px) {
+  header { height: auto; padding: 10px; flex-wrap: wrap }
 }
 @media (max-width: 870px) {
   main { display: flex; flex-direction: column; max-width: 750px }
   .player, aside { height: auto }
   #stage { flex: none; aspect-ratio: 16/9 }
-  header { height: auto; padding: 10px; flex-wrap: wrap }
   .actions { gap: 4px }
   #status { display: none }
   .log { min-height: 200px }
@@ -156,4 +161,8 @@ dd { margin: 0 }
   .timing button { padding: 0 5px }
   #chapters button { font-size: 10px }
   #total { display: none }
+}
+@media (max-width: 370px) {
+  .page-link { margin-left: 0 }
+  .brand { font-size: 17px }
 }

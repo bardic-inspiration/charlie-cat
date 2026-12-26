@@ -89,3 +89,78 @@ test("invalid imports and ranges crossing a cut are rejected", () => {
   assert.throws(() => parse({...data,format:"other"}));
   assert.throws(() => parse({...data,sources:[]}));
 });
+
+const castReview = require("./cast-review.js");
+const roster = require("./cast.js");
+const cast = ["cass","tabs"].map(id => roster.find(character => character.id === id));
+
+test("each cast entry has a unique ID and its own local poster and loop", () => {
+  const {statSync} = require("node:fs");
+  const {resolve} = require("node:path");
+  assert.ok(roster.length);
+  assert.equal(new Set(roster.map(entry => entry.id)).size, roster.length);
+  for (const {id, video, poster} of roster) {
+    assert.equal(video, "../../studies/cast/" + id + ".mp4");
+    assert.equal(poster, "../../studies/cast/" + id + ".jpg");
+    for (const file of [video, poster]) assert.ok(statSync(resolve(__dirname, file)).size > 0);
+  }
+});
+
+test("the two passes keep separate ratings and link to the reviewed footage", () => {
+  const {statSync} = require("node:fs");
+  const {resolve} = require("node:path");
+  const passes = castReview.passes(roster);
+  assert.equal(passes[1].key, "charlie-cast-review-v1");
+  assert.notEqual(passes[1].key, passes[2].key);
+  assert.deepEqual(passes[2].cast, roster);
+  assert.deepEqual(passes[1].cast.map(p => p.id), roster.map(p => p.id));
+  for (const {id, video, poster} of passes[1].cast) {
+    assert.equal(video, "../../studies/cast/round-a/" + id + ".mp4");
+    assert.equal(poster, "../../studies/cast/round-a/" + id + ".jpg");
+    for (const file of [video, poster]) assert.ok(statSync(resolve(__dirname, file)).size > 0);
+  }
+  const saved = {[passes[1].key]: {cass: {style: 2}}};
+  const render = ({cast, key}) => castReview.prompt(cast, castReview.restore(cast, saved[key]));
+  assert.equal(render(passes[2]), "");
+  saved[passes[2].key] = {cass: {style: 5}};
+  assert.match(render(passes[1]), /round-a\/cass\.mp4[\s\S]*style 2\/5/);
+  assert.match(render(passes[2]), /cast\/cass\.mp4[\s\S]*style 5\/5/);
+});
+
+test("cast scores follow IDs, survive reordering and ignore invalid local values", () => {
+  const saved = {
+    cass: {style: 1, fit: 5, motion: 3, note: "Hold the wave."},
+    tabs: {style: 0, fit: 6, motion: 2.5, note: false},
+    unknown: {note: "Unused"}
+  };
+  const entries = castReview.restore([...cast].reverse(), saved);
+  assert.deepEqual(entries, {cass: saved.cass, tabs: {note: ""}});
+  assert.ok(castReview.rated(entries.cass));
+  assert.ok(!castReview.started(entries.tabs));
+  assert.deepEqual(castReview.restore(cast, JSON.parse(JSON.stringify(entries))), entries);
+});
+
+test("a cast prompt identifies each reviewed clip and preserves direction and scores", () => {
+  const entries = castReview.restore(cast, {
+    cass: {style: 1, fit: 4, motion: 5, note: "Keep the grin.\nSoften the ears."},
+    tabs: {note: "Delay the head turn."}
+  });
+  const text = castReview.prompt(cast, entries);
+  assert.ok(text.includes("1 = Rethink") && text.includes("5 = Keep"));
+  assert.ok(text.includes("Cass (Tortoiseshell cat) · studies/cast/cass.mp4"));
+  assert.ok(text.includes("Aesthetic style 1/5 · Character / personality fit 4/5 · Animation 5/5"));
+  assert.ok(text.includes(entries.cass.note));
+  assert.ok(text.includes("Tabs (Tabby cat) · studies/cast/tabs.mp4"));
+  assert.ok(text.endsWith(entries.tabs.note));
+});
+
+test("partial cast prompts omit untouched characters and missing scores", () => {
+  const entries = castReview.restore(cast, {cass: {note: "  "}});
+  assert.equal(castReview.prompt(cast, entries), "");
+  entries.tabs.fit = 2;
+  assert.ok(castReview.started(entries.tabs));
+  assert.ok(!castReview.rated(entries.tabs));
+  const text = castReview.prompt(cast, entries);
+  assert.ok(text.includes("Character / personality fit 2/5"));
+  assert.doesNotMatch(text, /Cass|Aesthetic style|Animation|undefined/);
+});
