@@ -1,0 +1,76 @@
+main { display: block; max-width: 1500px; width: 92%; margin: 32px auto 60px }
+.summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px }
+h1, #name, strong { font: bold 38px/1.1 Georgia, serif; letter-spacing: -.03em; margin: 0 }
+p { margin: 7px 0 0; color: var(--muted) }
+.progress { margin-right: 12px; font-size: 13px; font-variant-numeric: tabular-nums }
+progress { display: block; width: 120px; height: 5px; margin-top: 5px; accent-color: var(--mint); border: none; background: var(--line); border-radius: 4px; overflow: hidden }
+progress::-webkit-progress-bar { background: var(--line) }
+progress::-webkit-progress-value { background: var(--mint) }
+#grid { --columns: 4; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 22px; overflow-anchor: none }
+#grid.compact { --columns: 8; gap: 12px }
+article { position: relative; container-type: inline-size }
+.review { display: grid; width: 100%; height: 100%; padding: 0; overflow: hidden; text-align: left; white-space: normal; grid-template-columns: 1fr auto; grid-template-rows: auto auto 1fr; align-items: baseline; gap: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 15px; color: var(--ink); overflow-wrap: anywhere }
+.review:hover:not(:disabled) { border-color: var(--accent); background: #282832 }
+video { display: block; grid-column: 1 / -1; position: static; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; background: var(--well) }
+strong { font-size: 23px; margin: 9px 0 0 15px }
+.species { color: #c3c4d5; margin-right: 15px; font-weight: 400 }
+.scores { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; align-self: end; margin: 1px 15px 14px; gap: 4px 12px; color: var(--accent); font-weight: 550; font-size: 12px }
+.scores span { color: var(--mint) }
+.scores svg { width: 14px; height: 14px; display: block }
+.playback.icon { position: absolute; top: 10px; right: 10px; border-radius: 50%; color: white; background: #17151dbf; height: 34px }
+.playback:hover:not(:disabled) { background: var(--bg); color: var(--accent) }
+@container (max-width: 255px) {
+  strong, .species { grid-column: 1 / -1; margin-inline: 10px }
+  strong { font-size: 19px; margin-top: 5px }
+  .species { font-size: 12px }
+  .scores { margin: 0 10px 10px; gap: 3px 6px; font-size: 11px }
+  .playback.icon { top: 5px; right: 5px; height: 29px; width: 29px }
+}
+#detail { width: min(990px, 95vw); max-height: 95dvh; padding: 12px 24px 18px }
+body:has(dialog[open]) { overflow: hidden }
+.editor { display: grid; grid-template-columns: 1.4fr 1fr; gap: 28px; margin: 10px 0 18px }
+.editor > div { min-width: 0 }
+#name { font-size: 32px }
+#bio { margin-bottom: 16px }
+#position, #missing { color: var(--accent) }
+#loopVideo { border-radius: 10px; max-height: 67dvh; object-fit: contain }
+#scale { margin: 6px 0 14px; color: var(--muted); font-size: 12px }
+fieldset { padding: 0; margin: 12px 0 0; border: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; min-width: 0 }
+legend, label[for=note] { padding: 0; font-weight: 600; display: block; margin-bottom: 6px }
+fieldset button { background: var(--well); border-color: var(--line); color: var(--ink) }
+fieldset button[aria-pressed=true] { background: var(--accent); color: var(--bg); font-weight: 700 }
+fieldset button[aria-pressed=true]:hover { background: #ffdf9e; color: var(--bg) }
+.footer { padding-top: 14px; border-top: 1px solid var(--line) }
+#advance { min-width: 85px }
+#status { display: block }
+@media (max-width: 1180px) {
+  #grid { gap: 16px }
+  #grid.compact { --columns: 6 }
+}
+@media (max-width: 900px) {
+  #grid { --columns: 3 }
+  #grid.compact { --columns: 5 }
+  .editor { grid-template-columns: 1fr 1fr; gap: 18px }
+}
+@media (max-width: 710px) {
+  #grid { --columns: 2; gap: 10px }
+  #grid.compact { --columns: 3; gap: 6px }
+  main { margin-top: 20px }
+  .summary { margin-bottom: 16px }
+  .summary .actions, header .actions { flex-wrap: wrap }
+  .progress { margin-right: 4px }
+  progress { width: 82px }
+  #detail { width: min(480px, 96vw); padding: 8px 14px 14px }
+  .editor { display: block; margin-top: 5px }
+  #loopVideo { max-height: 40dvh }
+  #action { margin-bottom: 12px }
+  #name { font-size: 24px }
+  .footer { flex-wrap: wrap }
+  .footer .actions { margin-left: auto }
+}
+@media (max-width: 490px) {
+  #grid.compact .species { display: none }
+  #grid.compact strong { font-size: 16px }
+  #grid.compact .scores, #grid.compact strong { margin-inline: 6px }
+  #status { margin-right: 3px }
+}

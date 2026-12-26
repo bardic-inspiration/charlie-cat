@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; media-src 'self' file:; connect-src 'none'; object-src 'none'">
+  <title>Cast gallery · Motion Notes · Charlie Cat</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="gallery.css">
+  <script defer src="icons.js"></script>
+  <script defer src="cast.js"></script>
+  <script defer src="cast-review.js"></script>
+  <script defer src="gallery.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg class="cat" viewBox="0 0 42 42" aria-hidden="true">
+      <path fill="currentColor" d="M5 23Q3 13 6 4Q12 6 17 11Q21 10 25 11Q30 6 36 4Q39 12 37 23C40 43 2 43 5 23"/>
+      <path stroke="#191923" stroke-width="3" stroke-linecap="round" d="M13 21v3m16-3v3M20 26h2"/>
+      <path stroke="currentColor" stroke-width="2" d="m1 24 8 2m-8 5 9-2m31-5-8 2m8 5-9-2"/>
+    </svg>
+    Motion Notes <span>Charlie Cat</span>
+    <a href="index.html" class="page-link" data-icon="back">Review desk</a>
+  </div>
+  <div class="actions">
+    <small id="status" role="status">Local review</small>
+    <button id="export" class="outline" data-icon="download" disabled>Export .txt</button>
+    <button id="copy" class="primary" data-icon="copy" disabled>Copy prompt</button>
+  </div>
+</header>
+<main>
+  <div class="summary">
+    <div>
+      <h1>Cast gallery</h1>
+      <p>Choose a character to rate their style, personality and animation.</p>
+    </div>
+    <div class="actions">
+      <div class="progress">
+        <label for="count"></label>
+        <progress id="count" value="0"></progress>
+      </div>
+      <button class="outline" id="toggle">Play all</button>
+      <button class="outline" id="compact">Compact</button>
+    </div>
+  </div>
+  <div id="grid">
+    <p>Cast unavailable. Check that cast.js is beside gallery.html.</p>
+  </div>
+</main>
+<template id="tile">
+  <article>
+    <button class="review">
+      <video muted playsinline loop preload="none" aria-hidden="true"></video>
+      <strong></strong>
+      <span class="species"></span>
+      <span class="scores"></span>
+    </button>
+    <button class="playback"></button>
+  </article>
+</template>
+<dialog id="detail" aria-labelledby="name">
+  <div class="row">
+    <span id="position" class="mono"></span>
+    <button data-close title="Close review" data-icon="x" autofocus></button>
+  </div>
+  <div class="editor">
+    <div>
+      <video id="loopVideo" muted playsinline loop controls></video>
+      <p id="missing" hidden>Loop unavailable. Check the MP4 in studies/cast.</p>
+      <p id="action"></p>
+    </div>
+    <div>
+      <div aria-live="polite">
+        <h2 id="name"></h2>
+        <p id="bio"></p>
+      </div>
+      <div id="ratings"></div>
+      <div class="row" id="scale"><span>1 · Rethink</span><span>5 · Keep</span></div>
+      <label for="note">Direction</label>
+      <textarea id="note" rows="3" placeholder="What should stay? What should change?"></textarea>
+    </div>
+  </div>
+  <div class="row footer">
+    <small role="status" id="saved"></small>
+    <div class="actions">
+      <button class="outline" id="previous" data-icon="back">Previous</button>
+      <button class="primary" id="advance">Next</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="copyDialog">
+  <div class="row"><h2>Copy prompt</h2><button data-close data-icon="x" title="Close"></button></div>
+  <p>Clipboard unavailable. Copy the selected prompt with Ctrl+C.</p>
+  <textarea id="fallback" readonly rows="12" aria-label="Cast prompt"></textarea>
+</dialog>
+<div id="toast" role="status" hidden>Prompt copied</div>
+</body>
+</html>

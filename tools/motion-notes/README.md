@@ -2,7 +2,18 @@
 
 Open [index.html](index.html) in Chrome or Edge, or double-click [Review Charlie Cat.cmd](../../Review%20Charlie%20Cat.cmd). No server, installation, Godot session or account is needed. Reviews travel between collaborators as JSON files or pasted text. The page never uploads your clips or changes game files.
 
-## Try a review
+## Review the cast
+
+Choose **Cast gallery** on the desk to open [gallery.html](gallery.html) in a new tab. On wide displays the gallery opens in **Compact** so you can see the cast together. Choose **Large cards** for more detail. Visible loops play silently unless your system requests reduced motion. Pause or play the whole grid or use the button on a single portrait.
+
+1. Open a portrait to enlarge the loop, scrub the video and compare the performance with the character description.
+2. Score aesthetic style, character / personality fit and animation independently. The scale runs from **1** (rethink) through **2** (revise), **3** (refine) and **4** (nearly there) to **5** (keep). Choose an active score again to clear it. Add specific direction like “Keep the grin. Let the paw settle before the laugh.”
+3. Use **Previous** and **Next** to move through the cast. Close with **Esc** or the × to compare scores on the grid. The progress bar counts characters with all three ratings.
+4. **Copy prompt** and **Export .txt** give you the same follow-up request, including clip paths, descriptions, ratings and direction. Partial ratings and notes alone count for export. Untouched characters and empty scores stay out. Paste the text into the next conversation with access to the repo or attach the referenced clips.
+
+The gallery saves edits as you work in a separate local review for this browser profile and page. Use one gallery tab at a time. Browser storage can be cleared or unavailable, so export before leaving. The text is for handoff. The desk's JSON import and export apply only to frame notes.
+
+## Try a frame review
 
 1. Choose **Import** and open [example.json](example.json) to inspect a sample pounce note. Import replaces the current review, so export any work you want to keep first. Choose **New review** for a clean pass.
 2. Choose a reel and click a shot under the filmstrip. Use **Space** to play or pause, **←** and **→** to step, or type a zero-based frame number next to **F**. Hold **Shift** to step ten frames. The green clock below the filmstrip shows animation time in Godot for the bundled shots.
@@ -37,6 +48,8 @@ For an arrow, the two points are its tail and tip. For an ellipse, they define o
 Animation seconds equal the shot offset plus the shot frame divided by fps and multiplied by the capture rate. For example, **Rounds F335** is Butterfly shot frame 84 at 24 fps, or **3.500 s** in `_hunt`. **Stride study F528** starts the same action at **2.612 s** and advances at **0.709×**. Play speed in the viewer never changes those values. On import the tool derives shot and timing fields again from the source and frame numbers.
 
 ### Maintenance
+
+[cast.js](cast.js) lists the gallery in display order. Keep each ID stable across reordering and use a distinct ID for a separate review. Each entry points to a square MP4 loop and a matching JPEG poster, relative to the gallery page. The Motion Notes test command also checks gallery restoration and prompt generation.
 
 The [Leap study frame guide](../../docs/animation-references.md#frames-to-review) covers the split-screen walk and run. Keep its three cuts in sync with [leap_study.gd](../../game/leap_study.gd). The left half shows the walking approach and the right half shows the running approach.
 

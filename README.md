@@ -6,6 +6,8 @@ Double-click **Play Charlie Cat.cmd** on this PC. The launcher uses Godot 4.8 in
 
 **[Tour the neighborhood](docs/neighborhood.md):** double-click **Tour the Neighborhood.cmd** to visit six more places from the design brief, each with its own bit of mischief.
 
+**[Review the cast](tools/motion-notes/gallery.html)** in Chrome or Edge, or choose **Cast gallery** in Motion Notes. Watch the [sixteen rooftop portraits](docs/cast.md) together, rate each performance and export a follow-up prompt.
+
 ## On his rounds
 
 Charlie starts out walking a loop behind Giovanni’s. Tap the paving or use **WASD** to take over. Hold **Shift** to trot. Tap **Walk** to restart the loop. **C** cycles between the following camera, a bird’s-eye view and a close-up. Use **P** to hold a frame and **H** to hide the controls.
